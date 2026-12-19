@@ -1,0 +1,171 @@
+import type { Article } from '../src/editor/article.ts'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import { excerpt, verify } from '../src/editor/article.ts'
+import { compose, save } from '../src/editor/compose.ts'
+import { banner } from '../src/editor/desk.ts'
+import { diagram } from '../src/render/graphics.ts'
+import { render } from '../src/render/preview.ts'
+
+const dirs: string[] = []
+async function temp() {
+  const dir = await mkdtemp(join(tmpdir(), 'draft-flow-'))
+  dirs.push(dir)
+  return dir
+}
+afterEach(async () => {
+  for (const dir of dirs.splice(0))
+    await rm(dir, { recursive: true, force: true })
+})
+
+const sources = [
+  {
+    id: 'S1',
+    title: '笔记',
+    url: 'https://imba97.com/post/821',
+    body: '本地启动服务，日志通过隧道传输。'
+  }
+]
+const article: Article = {
+  title: '一条日志的去向',
+  summary: '聊聊日志上报',
+  cover: ['临时日志', '去了哪里'],
+  body: `${'用手机发出一条测试日志。'.repeat(10)}\n\n[[figure]]\n\n打开面板。`,
+  figure: {
+    title: '手机到本机',
+    kind: 'flow',
+    steps: [
+      { label: '发送', detail: '请求' },
+      { label: '接收', detail: '面板' }
+    ],
+    sources: ['S1']
+  },
+  evidence: [
+    { claim: '本地启动', source: 'S1', quote: '本地启动服务' },
+    { claim: '通过隧道', source: 'S1', quote: '日志通过隧道传输' }
+  ],
+  changes: []
+}
+
+it('彩蛋只接受相邻的多角色原话，无法核对时省略', () => {
+  const lines = [
+    { name: '新八', content: '按钮没反应？' },
+    { name: '神乐', content: '点到屏幕外了。' }
+  ]
+  expect(excerpt(article, lines)).toEqual([])
+  expect(excerpt({
+    ...article,
+    aside: [0, 1]
+  }, lines)).toEqual(lines)
+  expect(excerpt({
+    ...article,
+    aside: [0, 2]
+  }, lines)).toEqual([])
+})
+
+it('强制逐字引文、图位与来源一致', () => {
+  expect(verify(article, sources)).toEqual([])
+  const errors = verify({ ...article, body: '没有图位' }, [])
+  expect(errors.join()).toMatch(/图位.*S1 不存在.*逐字引文/)
+})
+
+it('并列对比不引入流程箭头，拒绝 SVG 注入', () => {
+  const fig = { ...article.figure!, title: '<script>测试</script>' }
+  expect(diagram(fig).svg).toContain('<path')
+  const output = diagram({ ...fig, kind: 'comparison' })
+  expect(output.svg).not.toContain('<path')
+  expect(output.svg).not.toContain('<script>')
+  expect(output.svg).toContain('&lt;script&gt;')
+})
+
+it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无正文图', async () => {
+  const revise = await temp()
+  const out = await temp()
+  await save(revise, 'article.json', article)
+  await save(revise, 'sources.json', sources)
+  const edited = {
+    ...article,
+    body: article.body.replace('[[figure]]', ''),
+    figure: null
+  }
+  const answers = [
+    edited,
+    {
+      pass: false,
+      issues: ['改标题'],
+      note: '需修订'
+    },
+    { ...edited, title: '修改标题' },
+    { pass: true, issues: [], note: '已修订' }
+  ]
+  const result = await compose({
+    out,
+    log: () => {},
+    call: async () => ({
+      value: JSON.stringify(answers.shift()),
+      provider: 'mock',
+      model: 'test'
+    })
+  }, { revise, instruction: '去掉图', roundtable: false })
+  expect(result?.meetings).toHaveLength(0)
+  expect(result?.article.title).toBe('修改标题')
+  expect(result?.reviews.map(r => r.pass)).toEqual([false, true])
+  expect(JSON.parse(await readFile(join(revise, 'article.json'), 'utf8'))).toEqual(article)
+  await render(result!, out)
+  const page = await readFile(join(out, 'preview.html'), 'utf8')
+  expect(page).not.toContain('images/figure.png')
+  expect(page).not.toContain(banner)
+})
+
+it('编辑服务中断时留下可以重新修订的未审核稿', async () => {
+  const revise = await temp()
+  const out = await temp()
+  await save(revise, 'article.json', article)
+  await save(revise, 'sources.json', sources)
+  const result = await compose({
+    out,
+    log: () => {},
+    call: async () => { throw new Error('文本模型回复不完整') }
+  }, { revise, instruction: '试改', roundtable: false })
+  expect(result?.reviews.at(-1)?.pass).toBe(false)
+  expect(result?.warnings).toHaveLength(1)
+  expect(JSON.parse(await readFile(join(out, 'article.json'), 'utf8'))).toEqual(article)
+})
+
+it('预览中隔离内部审核和圆桌，正文只用本地图，横幅只用 ci-kit 地址', async () => {
+  const transcript = await temp()
+  await mkdir(join(transcript, 'roundtable'))
+  await save(transcript, 'draft.json', article)
+  await render({
+    article: { ...article, body: `${article.body}\n\n<script>test</script> ![x](https://invalid.example)` },
+    sources,
+    warnings: [],
+    reviews: [
+      {
+        pass: false,
+        issues: ['异常'],
+        note: '检查'
+      }
+    ],
+    meetings: [
+      {
+        stage: 'article',
+        title: '读稿',
+        status: 'completed',
+        lines: [
+          { name: '银时', content: '一句吐槽' }
+        ]
+      }
+    ]
+  }, transcript)
+  const page = await readFile(join(transcript, 'preview.html'), 'utf8')
+  expect(page).toContain('审核未通过')
+  expect(page).toContain('images/figure.png')
+  expect(page).toContain(banner)
+  expect(page).not.toContain('<script>')
+  expect(page).not.toContain('src="https://invalid.example')
+  expect(await readFile(join(transcript, 'article.md'), 'utf8')).not.toContain('一句吐槽')
+  expect(await readFile(join(transcript, 'roundtable/index.md'), 'utf8')).toContain('一句吐槽')
+})

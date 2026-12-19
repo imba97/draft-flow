@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { redact } from '../src/collect/online.ts'
 import { blogEntries, githubEntries, projectEntries, shortlist } from '../src/collect/sources.ts'
 
 const xml = `<rss><channel><item>
@@ -40,6 +41,17 @@ describe('在线素材整理', () => {
         description: null
       }
     ])).toEqual([])
+  })
+
+  it('文章编号和完整 URL 必须精确匹配', () => {
+    const blogs = blogEntries(xml)
+    expect(shortlist(blogs, [], '82')).toEqual([])
+    expect(shortlist(blogs, [], 'https://imba97.com/post/82')).toEqual([])
+    expect(shortlist(blogs, [], 'https://imba97.com/post/821/')).toHaveLength(1)
+  })
+
+  it('清理凭据和服务器地址，保留本地示例', () => {
+    expect(redact('127.0.0.1\nAPI_KEY=placeholder\n192.0.2.3')).toBe('127.0.0.1\n\n[地址]')
   })
 
   it('指定不存在的项目时不偷换选题', () => {

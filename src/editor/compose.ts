@@ -1,0 +1,168 @@
+import type { TextCaller } from '@ci-kit/roundtable'
+import type { Article, EvidenceSource } from './article.ts'
+import type { Line, Stage } from './desk.ts'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { z } from 'zod'
+import { collect, expand } from '../collect/online.ts'
+import { articleSchema, excerpt, review, rules } from './article.ts'
+import { discuss } from './desk.ts'
+import { ask } from './model.ts'
+
+export interface Options {
+  topic?: string
+  instruction?: string
+  revise?: string
+  roundtable?: boolean
+}
+
+export interface Session {
+  out: string
+  call: TextCaller
+  log: (message: string) => void
+}
+
+export interface Meeting {
+  title: string
+  stage: Stage
+  lines: Line[]
+  status: string
+}
+
+export async function save(out: string, file: string, value: unknown) {
+  await writeFile(join(out, file), `${JSON.stringify(value, null, 2)}\n`)
+}
+
+const sourceList = z.array(z.object({
+  id: z.string().regex(/^S\d+$/),
+  url: z.string().url().startsWith('https://'),
+  title: z.string(),
+  body: z.string().min(1).max(6500)
+})).min(1).max(4)
+
+export async function compose(session: Session, options: Options) {
+  const { out, call, log } = session
+  const { topic, instruction, revise } = options
+  const warnings: string[] = []
+  const meetings: Meeting[] = []
+  const roundDir = join(out, 'roundtable')
+  await mkdir(roundDir, { recursive: true })
+
+  async function meeting(stage: Stage, input: unknown) {
+    if (options.roundtable === false)
+      return []
+    log(stage === 'material'
+      ? '万事屋正在翻素材'
+      : '万事屋正在读初稿')
+    try {
+      const result = await discuss(stage, input, roundDir, call)
+      meetings.push(result)
+      await save(roundDir, 'sessions.json', meetings)
+      if (!result.lines.length)
+        warnings.push(`圆桌 ${stage} 未收到有效发言`)
+      log(`圆桌收到 ${result.lines.length} 条发言`)
+      return result.lines
+    }
+    catch {
+      warnings.push(`圆桌 ${stage} 暂不可用，本次跳过`)
+      return []
+    }
+  }
+
+  let sources: EvidenceSource[]
+  let draft: Article
+  let angle: string
+  if (revise) {
+    if (!instruction?.trim() || topic)
+      throw new Error('修稿须提供 --instruction，不可同时指定 --topic')
+    const dir = resolve(revise)
+    draft = articleSchema.parse(JSON.parse(await readFile(join(dir, 'article.json'), 'utf8')))
+    sources = sourceList.parse(JSON.parse(await readFile(join(dir, 'sources.json'), 'utf8')))
+    angle = draft.title
+  }
+  else {
+    log('正在收集博客、项目索引和 GitHub 动态')
+    const batch = await collect(topic)
+    warnings.push(...batch.warnings)
+    const list = batch.candidates.map(({ title, summary, blog, repo }, index) => ({
+      index,
+      title,
+      summary,
+      blog: blog?.url,
+      repo
+    }))
+    await save(out, 'candidates.json', { counts: batch.counts, list, warnings })
+    const opinions = await meeting('material', { list, instruction })
+    log('编辑正在选择角度')
+    const decision = await ask(call, rules('select'), { list, opinions, instruction }, z.object({
+      index: z.number().int().min(-1).max(list.length - 1),
+      angle: z.string(),
+      reason: z.string().min(1)
+    }))
+    await save(out, 'selection.json', decision)
+    if (decision.index === -1) {
+      log(`本次没有合适的题目。${decision.reason}`)
+      return
+    }
+    angle = decision.angle
+    log(`核实来源并撰写初稿 · ${angle}`)
+    sources = await expand(batch.candidates[decision.index]!, warnings)
+    draft = await ask(call, rules('write'), { angle, instruction, sources }, articleSchema)
+  }
+
+  await save(out, 'sources.json', sources)
+  await save(out, 'draft.json', draft)
+  const comments = await meeting('article', {
+    article: draft,
+    instruction,
+    sources: sources.map(s => ({
+      id: s.id,
+      excerpt: s.body.slice(0, 1200)
+    }))
+  })
+  const reviews: Awaited<ReturnType<typeof review>>[] = []
+  let article = draft
+  for (let attempt = 0; attempt < 2; attempt++) {
+    log(attempt ? '根据审核意见再修订一次' : '编辑修订，独立核对事实与引文')
+    let interrupted = false
+    try {
+      article = await ask(call, rules('write'), {
+        sources,
+        angle,
+        instruction,
+        previous: article,
+        comments,
+        review: reviews.at(-1)
+      }, articleSchema)
+      const result = await review(call, article, sources, excerpt(article, comments))
+      reviews.push(result)
+    }
+    catch (error) {
+      const reason = error instanceof Error
+        ? error.message
+        : '调用失败'
+      interrupted = true
+      warnings.push('本轮编辑或审核中断，已保留待核对的稿件，可使用 --revise 继续修稿。')
+      reviews.push({
+        pass: false,
+        issues: [reason],
+        note: '本轮未完成，请人工复核'
+      })
+    }
+    await save(out, 'review.json', { warnings, reviews })
+    await save(out, 'article.json', article)
+    const result = reviews.at(-1)!
+    if (interrupted || result.pass)
+      break
+    log(`本轮审核需处理 ${result.issues.length} 项问题`)
+  }
+  return {
+    article,
+    sources,
+    meetings,
+    warnings,
+    reviews
+  }
+}
+
+export type Edition = NonNullable<Awaited<ReturnType<typeof compose>>>

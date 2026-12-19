@@ -153,7 +153,13 @@ export function shortlist(blogs: Candidate[], projects: Candidate[], topic = '')
       ...older.slice(start, start + 2)
     ]
   }
-  const needle = normalized(topic)
+  const needle = normalized(String(topic))
+  if (!needle)
+    return []
+  if (/^\d+$/.test(needle))
+    return merged.filter(c => c.id === needle)
+  if (needle.startsWith('https://imba97.com/post/'))
+    return merged.filter(c => c.blog?.url.replace(/\/$/, '') === String(topic).replace(/\/$/, ''))
   const candidates = [
     ...merged,
     ...other

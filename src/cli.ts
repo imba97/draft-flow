@@ -2,8 +2,16 @@ import process from 'node:process'
 import { cac } from 'cac'
 import { name, version } from '../package.json' with { type: 'json' }
 import { checkEnvironment } from './doctor.ts'
+import { preview } from './preview.ts'
 
 const cli = cac(name)
+
+cli.command('preview', '生成一篇本地预览，保留审核和万事屋记录')
+  .option('--topic <topic>', '指定项目名、标题关键词、博客编号或链接')
+  .option('--instruction <instruction>', '补充创作要求或修稿意见')
+  .option('--revise <dir>', '根据之前的预览目录另存修订版')
+  .option('--no-roundtable', '跳过万事屋讨论，保留独立审核')
+  .action(options => preview(options, console.log))
 
 cli.command('doctor [group]', '离线检查配置是否齐全，可指定 ai、wechat 或 ssh')
   .action((group?: string) => {
@@ -25,7 +33,7 @@ cli.version(version)
 try {
   const { args, options } = cli.parse(process.argv, { run: false })
   if (cli.matchedCommand) {
-    cli.runMatchedCommand()
+    await cli.runMatchedCommand()
   }
   else if (!options.help && !options.version) {
     if (args.length) {

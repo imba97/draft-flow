@@ -1,6 +1,13 @@
 import type { Candidate, Source } from './sources.ts'
 import { blogEntries, githubEntries, plainText, projectEntries, shortlist } from './sources.ts'
 
+export function redact(text: string) {
+  return text
+    .replace(/^.*(?:secret|_TOKEN|api[_-]?key|password|\.env\b|@[\w-]+\.\w|^[A-Z_]{4,}=|AKLT[A-Z0-9]{12}|sk-[\w-]{20}|Bearer\s+[\w.-]{15}).*$/gim, '')
+    .replace(/\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b/g, '[地址]')
+    .trim()
+}
+
 async function download(url: string) {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(25000),
@@ -43,7 +50,11 @@ export async function collect(topic?: string) {
   if (!candidates.length)
     throw new Error('没有匹配的素材，请尝试项目名、博客编号或标题关键词')
   return {
-    candidates,
+    candidates: candidates.map(c => ({
+      ...c,
+      title: redact(c.title),
+      summary: redact(c.summary).slice(0, 260)
+    })),
     warnings,
     counts: { blogs: blogs.length, projects: projects.length, repos: repos.length }
   }
@@ -86,13 +97,18 @@ export async function expand(candidate: Candidate, warnings: string[]) {
   }
   if (!sources.length)
     throw new Error('选中的题目缺少可核实的正文')
-  return sources.map((s, index) => ({
+  const usable = sources.map(s => ({
+    ...s,
+    title: redact(s.title),
+    body: redact(s.body).slice(0, 6500)
+  }))
+    .filter(s => s.body && s.title)
+  if (!usable.length)
+    throw new Error('清理后没有可用于写稿的正文')
+  return usable.map((s, index) => ({
     id: `S${index + 1}`,
     title: s.title,
     url: s.url,
-    body: s.body.slice(0, 6500)
-      .replace(/^.*(?:secret|_TOKEN|api[_-]?key|password|\.env\b|@[\w-]+\.\w|^[A-Z_]{4,}=).*$/gim, '')
-      .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[地址]')
-      .trim()
+    body: s.body
   }))
 }

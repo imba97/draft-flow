@@ -2,7 +2,7 @@
 
 一个喜欢折腾的开发者的个人记录。每周两次，GitHub Actions 从 imba97 的公开项目和博客中寻找话题，写成带配图的公众号文章，送进微信草稿箱，由本人决定是否发布。
 
-**当前进度**　TypeScript 工程、命令行入口和离线配置检查已就绪。文章生成、微信投递和定时工作流仍在设计阶段。
+**当前进度**　已支持在线选题、两场万事屋圆桌、写作、审核、程序配图、本地预览和修稿。微信投递、Issue 历史记录和定时工作流尚未接入。
 
 ## 本地开发
 
@@ -28,7 +28,39 @@ pnpm dev doctor ai
 
 `doctor` 默认检查全部分组，指定 `ai`、`wechat` 或 `ssh` 时只读取该组。进程环境变量优先于本地文件。命令只检查字段是否填写，缺项时返回非零退出码，不输出凭据或请求外部服务。
 
-## 一篇文章是怎么来的
+## 在本地试写
+
+先在 `.env.ai` 中填写 `AI_TEXT_PROVIDER`、`AI_TEXT_MODEL` 和 `AI_API_KEY`。预览会将候选摘要、相关公开原文、创作要求和稿件交给文本模型，产生调用费用。请勿在指令中填写私密信息。本地预览无需微信、SSH 或生图凭据。
+
+```sh
+pnpm dev preview --topic flash-debug
+pnpm dev preview --topic https://imba97.com/post/809 --instruction "直接改编原文，保留当时的语气"
+```
+
+每条命令单独运行一次。省略 `--topic` 由编辑从候选中选择。没有合适的选题时留下选题理由并结束。加上 `--no-roundtable` 可以跳过讨论，仍会运行独立审核。圆桌发言只提供编辑建议，只有通过审核的连续原话才可能作为文末彩蛋。
+
+打开命令打印的 `out/<本次目录>/preview.html` 即可阅读。通过顶部导航在文章、万事屋和审核之间切换。除 ci-kit 的线上圆桌横幅和延伸阅读链接外，可以离线阅读。输出目录已从 Git 排除。
+
+| 文件 | 内容 |
+| --- | --- |
+| `article.md`、`article.json` | 正文和用于继续修订的结构化稿件 |
+| `roundtable/index.md` | 本次讨论合辑，两个场次还各有 Markdown 和原始记录 |
+| `images/`、`images.json` | 封面和必要的正文图，保留 SVG、PNG、绘图方式与尺寸 |
+| `sources.json`、`draft.json`、`review.json` | 本次取用的原文节选、修订前的稿件、审核意见和来源缺口 |
+
+审核会核对逐字引文、图位和来源，并单独请求模型检查事实。未通过时再修一次，仍有问题就标记预览并以非零状态退出。模型审核无法代替作者核对，尤其要留意第一人称经历与代码示例。
+
+### 修订本地稿件
+
+将示例中的目录换成上次命令输出的目录。修订读取 `article.json` 和 `sources.json`，不会读取手工改动的 `article.md`。跳过选题和素材圆桌，保留原目录，另存新的预览。
+
+```sh
+pnpm dev preview --revise out/原目录名 --instruction "精简开头，保留上报示例和图"
+```
+
+[写作约束](guidance/writing.md)由编辑和审核共用。[各阶段提示词](prompts)与[万事屋配置](.ci-kit/roundtable/desk)可分别调整。当前用程序绘制封面、线性流程、单向模块依赖和并列比较图。Windows 使用微软雅黑，macOS 使用苹方，Linux 请安装 Noto Sans CJK SC。Seedream 仍在规划中。
+
+## 完整流程规划
 
 ```mermaid
 flowchart TD

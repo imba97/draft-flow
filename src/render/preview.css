@@ -1,0 +1,52 @@
+* { box-sizing: border-box; }
+html { background: #f1f5f4; scroll-padding-top: 68px; }
+body {
+  margin: 0 auto;
+  max-width: 680px;
+  color: #182c39;
+  font: 17px/1.95 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  overflow-wrap: anywhere;
+}
+nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  padding: 12px 6%;
+  background: #101e30;
+  color: #c8ff70;
+  font-size: 14px;
+}
+nav a { text-decoration: none; color: white; }
+nav span { margin-left: auto; }
+a { color: #07675f; text-underline-offset: 4px; }
+a:hover, summary:hover { text-decoration: underline; }
+article, section { background: white; padding: 30px 6% 42px; margin-bottom: 18px; }
+section { font-size: 16px; }
+h1 { font-size: clamp(24px, 5vw, 32px); line-height: 1.45; margin: 1em 0 8px; }
+h2 { font-size: 22px; line-height: 1.45; margin: 1.8em 0 .8em; }
+section > h2 { margin-top: 6px; }
+h3 { font-size: 17px; margin: 1.8em 0 .6em; }
+small { color: #08796b; font-size: 13px; letter-spacing: .06em; }
+article > small { display: block; margin: 0 0 30px; }
+img { width: 100%; border-radius: 8px; display: block; }
+figure { margin: 1.6em auto; max-width: 470px; }
+figcaption { text-align: center; font-size: 14px; margin-top: 6px; color: #59717b; }
+blockquote { border-left: 3px solid #239888; margin: 1em 0; padding-left: 1em; color: #466164; }
+pre { background: #101e30; color: #ecf9f5; padding: 16px; border-radius: 8px; white-space: pre-wrap; }
+code { font: 14px/1.75 Consolas, monospace; }
+:not(pre) > code { color: #08675f; background: #eef7f4; padding: 2px 4px; }
+footer { margin-top: 32px; border-top: 1px solid #d9e5e3; font-size: 15px; }
+ul, ol { padding-left: 1.4em; }
+.voice { margin: 0; padding: 14px 0; border-top: 1px solid #e4ebe9; }
+.voice b { display: inline-block; margin-right: 14px; color: #07675f; }
+.warning { color: #ae420f; }
+nav .warning { color: #ffa58c; }
+details { border-top: 1px solid #d9e5e3; padding: .75em 0; }
+summary { cursor: pointer; color: #07675f; }
+dd { color: #526975; margin: 6px 0 18px; font-size: 15px; }
+@media (max-width: 480px) {
+  article, section { padding: 20px 18px 32px; }
+  nav { padding-inline: 18px; gap: 16px; }
+}
