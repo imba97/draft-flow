@@ -33,9 +33,9 @@ export async function save(out: string, file: string, value: unknown) {
   await writeFile(join(out, file), `${JSON.stringify(value, null, 2)}\n`)
 }
 
-const sourceList = z.array(z.object({
+export const sourceList = z.array(z.object({
   id: z.string().regex(/^S\d+$/),
-  url: z.string().url().startsWith('https://'),
+  url: z.url().startsWith('https://'),
   title: z.string(),
   body: z.string().min(1).max(6500),
   publishedOn: z.iso.date().optional()
@@ -130,7 +130,7 @@ export async function compose(session: Session, options: Options) {
   })
   const reviews: Awaited<ReturnType<typeof review>>[] = []
   for (let attempt = 0; attempt < 2; attempt++) {
-    log(attempt ? '根据审核意见再修订一次' : '编辑修订，独立核对事实与引文')
+    log(attempt ? '根据审核意见再修订一次' : '编辑修订，独立审核事实、标题和正文')
     let interrupted = false
     try {
       const revised = await ask(call, rules('write'), {
@@ -142,7 +142,7 @@ export async function compose(session: Session, options: Options) {
         review: reviews.at(-1)
       }, articleSchema)
       article = savedArticleSchema.parse(revised)
-      const result = await review(call, article, sources, excerpt(article, comments))
+      const result = await review(call, article, sourceList.parse(sources), excerpt(article, comments))
       reviews.push(result)
     }
     catch (error) {
@@ -152,6 +152,7 @@ export async function compose(session: Session, options: Options) {
       interrupted = true
       warnings.push('本轮编辑或审核中断，已保留待核对的稿件，可使用 --revise 继续修稿。')
       reviews.push({
+        hash: '',
         pass: false,
         issues: [reason],
         note: '本轮未完成，请人工复核'

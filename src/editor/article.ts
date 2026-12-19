@@ -1,6 +1,7 @@
 import type { TextCaller } from '@ci-kit/roundtable'
 import type { Source } from '../collect/sources.ts'
 import type { Line } from './desk.ts'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import MarkdownIt from 'markdown-it'
 import { z } from 'zod'
@@ -15,14 +16,14 @@ export const figureSchema = z.strictObject({
   title: short(24).describe('图的标题'),
   steps: z.array(z.strictObject({
     label: short(18).describe('节点名称'),
-    detail: short(30).describe('具体动作或区别')
+    detail: short(30).describe('用十几个字说明动作或区别，最多 30 个字符，长网址留在正文里')
   })).min(2).max(6),
   sources: z.array(sourceId).min(1).describe('支持图中关系的材料编号')
 })
 
 export const articleSchema = z.strictObject({
-  title: short(40).describe('文章标题'),
-  summary: short(120).describe('一句话摘要'),
+  title: short(40).describe('直说文章主题，工具介绍点明用途，优先沿用清楚的博客原题'),
+  summary: short(120).describe('用一句话交代具体用法或想法，不重复标题或预告文章结构'),
   // 工具参数用同构数组，解析后给渲染器固定长度的元组。
   cover: z.array(short(12)).length(2).pipe(z.tuple([
     z.string(),
@@ -45,9 +46,12 @@ export const savedArticleSchema = articleSchema.extend({
   author: z.literal(articleAuthor).default(articleAuthor)
 })
 
+const issuesList = z.array(z.string().trim().min(1))
 export const reviewSchema = z.strictObject({
-  pass: z.boolean().describe('存在实质问题时不通过'),
-  issues: z.array(z.string().trim().min(1)).describe('逐条指出哪句与哪条材料冲突及如何修正，通过时留空'),
+  pass: z.boolean().describe('事实、标题和正文均无问题时通过'),
+  issues: issuesList.describe('事实问题，指出原句、材料依据及改法，无问题时留空'),
+  titleIssues: issuesList.describe('标题、封面和摘要中违反写作约束的原句、原因和改法，无问题时留空'),
+  bodyIssues: issuesList.describe('正文、小标题、图文和彩蛋中违反写作约束的原句、原因和改法，无问题时留空'),
   note: z.string().trim().min(1).describe('最关键的核对依据和结论')
 })
 
@@ -68,7 +72,34 @@ function hasForbiddenMarkup(body: string) {
     || (token.type === 'heading_open' && token.tag === 'h1'))
 }
 
-export function verify(article: Article, sources: EvidenceSource[]) {
+// 只拦截明确的套话。原文的语气、举例是否自然等由独立审核结合上下文判断。
+function wordingIssues(article: Article, extra: Line[]) {
+  const issues: string[] = []
+  function check(field: string, value: string) {
+    const text = value.replace(/[\s*`_~]/g, '')
+    const phrases = text.match(/卡在了?哪(?:儿|里)?|先别(?:急着)?猜|怎么做|接住|谁来接|哪一个|那一句|补(?:了|上了?)?硬边界|补齐能力|收紧边界|打通链路|最让人意外的|你是否也遇到过|看到这里你可能会问|这篇文章将带你/g)
+    if (phrases) {
+      const hits = Array.from(new Set(phrases)).join('”“')
+      issues.push(`${field}去掉套话“${hits}”，改写成具体对象和操作，或删掉这句话`)
+    }
+  }
+  check('标题', article.title)
+  check('封面', article.cover.join(''))
+  check('摘要', article.summary)
+  check('正文', article.body)
+  if (article.figure) {
+    check('图题', article.figure.title)
+    for (const step of article.figure.steps) {
+      check('图中节点', step.label)
+      check('图中说明', step.detail)
+    }
+  }
+  for (const line of extra)
+    check('彩蛋', line.content)
+  return issues
+}
+
+export function verify(article: Article, sources: EvidenceSource[], extra: Line[] = []) {
   const copy = [
     article.title,
     article.summary,
@@ -78,6 +109,7 @@ export function verify(article: Article, sources: EvidenceSource[]) {
     ...(article.figure?.steps.flatMap(s => [s.label, s.detail]) ?? [])
   ].join('\n')
   const issues = staleTimeIssues(copy, sources, authorDate(new Date()))
+  issues.push(...wordingIssues(article, extra))
   const slots = article.body.split('[[figure]]').length - 1
   if (slots !== Number(Boolean(article.figure)) || (slots && !/^\[\[figure\]\]$/m.test(article.body)))
     issues.push('图位必须与配图一一对应，单独成行')
@@ -108,15 +140,27 @@ export function excerpt(article: Article, comments: Line[]) {
   return lines
 }
 
+export function reviewedHash(article: Article, sources: EvidenceSource[], extra: Line[]) {
+  const data = JSON.stringify([
+    savedArticleSchema.parse(article),
+    sources,
+    extra
+  ])
+  return createHash('sha256').update(data).digest('hex')
+}
+
 export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[]) {
-  const problems = verify(article, sources)
+  const issues = verify(article, sources, extra)
   const verdict = await ask(call, rules('review'), { sources, article, extra }, reviewSchema)
+  issues.push(
+    ...verdict.issues,
+    ...verdict.titleIssues.map(issue => `标题与摘要 · ${issue}`),
+    ...verdict.bodyIssues.map(issue => `正文与配图 · ${issue}`)
+  )
   return {
-    pass: verdict.pass && !problems.length && !verdict.issues.length,
-    issues: [
-      ...problems,
-      ...verdict.issues
-    ],
+    hash: reviewedHash(article, sources, extra),
+    pass: verdict.pass && issues.length === 0,
+    issues,
     note: verdict.note
   }
 }

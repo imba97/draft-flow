@@ -44,7 +44,15 @@ it('模型只在普通文本里返回正确的 JSON 也不能通过', async () =
 
 it('zod 拒绝超出候选范围的参数，第二次仍使用同一工具约束', async () => {
   const schemas: (JsonSchema | undefined)[] = []
-  const selected = await ask(async ({ schema }) => {
+  const selected = await ask(async ({ schema, prompt }) => {
+    if (schemas.length) {
+      expect(JSON.parse(prompt).validation).toMatchObject([
+        {
+          path: ['index'],
+          code: 'too_big'
+        }
+      ])
+    }
     schemas.push(schema)
     return reply({
       ...decision,
@@ -82,6 +90,8 @@ it('审核工具拒绝未知属性，普通调用失败不重试', async () => {
   const request = ask(async () => reply({
     pass: true,
     issues: [],
+    titleIssues: [],
+    bodyIssues: [],
     note: '有来源',
     extra: true
   }), rules('review'), {}, reviewSchema)

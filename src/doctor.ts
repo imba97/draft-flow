@@ -24,7 +24,7 @@ const groups = {
   ]
 }
 
-function readGroup(path: string) {
+export function readGroup(path: string) {
   try {
     return parseEnv(readFileSync(path, 'utf8'))
   }

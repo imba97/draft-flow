@@ -1,0 +1,49 @@
+import type { Article, EvidenceSource } from '../editor/article.ts'
+import type { Line } from '../editor/desk.ts'
+import { Buffer } from 'node:buffer'
+import MarkdownIt from 'markdown-it'
+import { escapeText as esc } from '../render/graphics.ts'
+
+const md = new MarkdownIt({ html: false }).disable(['image', 'link', 'autolink'])
+const styles: Record<string, string> = {
+  p: 'margin:0 0 18px;line-height:1.85;',
+  h2: 'font-size:19px;font-weight:bold;margin:32px 0 16px;color:#12675e;',
+  h3: 'font-size:17px;font-weight:bold;margin:24px 0 12px;color:#12675e;',
+  strong: 'color:#12675e;font-weight:bold;',
+  blockquote: 'margin:16px 0;padding:12px 16px;border-left:4px solid #18887d;background:#eff7f5;',
+  pre: 'margin:18px 0;padding:14px;border-radius:8px;background:#13263a;color:#f1f7ff;white-space:pre-wrap;word-break:break-all;font:13px/1.65 monospace;'
+}
+
+md.renderer.rules.code_inline = (tokens, i) =>
+  `<code style="font-family:monospace;background:#eef5f3;padding:2px 4px;color:#12675e;word-break:break-all;">${esc(tokens[i]!.content)}</code>`
+
+export interface Copy {
+  article: Article
+  sources: EvidenceSource[]
+  extra: Line[]
+}
+
+export function renderContent({ article, sources, extra }: Copy, image?: string) {
+  if (!!article.figure !== !!image)
+    throw new Error('微信配图与文章不一致')
+  const figure = article.figure && image
+    ? `<p style="text-align:center;margin:20px 0;"><img src="${esc(image)}" alt="${esc(article.figure.title)}" style="width:100%;height:auto;"></p>`
+    : ''
+  const body = article.body.split('[[figure]]').map(part =>
+    md.render(part).replace(/<(p|h2|h3|strong|blockquote|pre)>/g, (_, tag: string) =>
+      `<${tag} style="${styles[tag]}">`)
+  ).join(figure)
+  const aside = extra.length
+    ? `<h3 style="${styles.h3}">万事屋有话说 · AI 圆桌</h3>${extra.map(l => `<p style="${styles.p}"><strong>${esc(l.name)}</strong>&emsp;${esc(l.content)}</p>`).join('')}`
+    : ''
+  // 普通公众号正文的外链可能失效，保留可复制的原始地址。
+  const links = sources.map(({ title, url }) => {
+    const link = url.replace(/^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/HEAD\/README\.md$/, 'https://github.com/$1')
+    return `<p style="margin:10px 0;word-break:break-all;">${esc(title)}<br>${esc(link)}</p>`
+  }).join('')
+  const footer = `<section style="margin-top:36px;padding-top:14px;border-top:1px solid #dde6e6;font-size:13px;color:#657578;">延伸阅读${links}</section>`
+  const content = `<section style="font-size:16px;line-height:1.85;color:#243445;padding:0 6px;">${body}${aside}${footer}</section>`
+  if (content.length >= 20000 || Buffer.byteLength(content) >= 1000000)
+    throw new Error('排版后正文超过微信限制')
+  return content
+}

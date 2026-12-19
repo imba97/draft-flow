@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { excerpt, verify } from '../src/editor/article.ts'
+import { excerpt, review, verify } from '../src/editor/article.ts'
 import { compose, save } from '../src/editor/compose.ts'
 import { banner } from '../src/editor/desk.ts'
 import { diagram } from '../src/render/graphics.ts'
@@ -79,6 +79,71 @@ it('允许命令里的尖括号和注释，拦截正文里的 HTML、图片和�
     expect(check(text).join()).toMatch(/HTML/)
 })
 
+it('检查读者能看到的套话，保留审核用的原文和修订记录', () => {
+  const copy: Article = {
+    ...article,
+    title: '卡在哪儿',
+    summary: '先别猜',
+    cover: ['怎么做', '接住'],
+    body: `${article.body}谁来**接**`,
+    figure: { ...article.figure!, title: '哪一个' }
+  }
+  const issues = verify(copy, sources, [
+    { name: '新八', content: '那一句' }
+  ])
+  for (const phrase of [
+    '卡在哪儿',
+    '先别猜',
+    '怎么做',
+    '接住',
+    '谁来接',
+    '哪一个',
+    '那一句'
+  ])
+    expect(issues.join()).toContain(phrase)
+  expect(verify({
+    ...article,
+    changes: ['删去“先别猜”']
+  }, sources)).toEqual([])
+})
+
+it('直接介绍工具，拒绝生造的动宾搭配和替读者预设情绪的开头', () => {
+  const copy: Article = {
+    ...article,
+    title: '一个随时启动的日志收集工具',
+    cover: ['flash-debug', '随时启动的日志收集工具']
+  }
+  expect(verify(copy, sources)).toEqual([])
+  const issues = verify({
+    ...copy,
+    title: '功能不生效后，我给独立模块补了硬边界',
+    body: `最让人意外的，竟然是这次更新。\n\n${copy.body}`
+  }, sources)
+  expect(issues.join()).toMatch(/标题.*补了硬边界.*正文.*最让人意外的/)
+})
+
+it('即使事实正确且没命中禁用词，正文的空泛感悟也会退回修订', async () => {
+  const copy = { ...article, body: `${article.body}\n\n让每一次探索都更有温度。` }
+  expect(verify(copy, sources)).toEqual([])
+  const result = await review(async ({ schema }) => {
+    expect(schema?.required).toEqual(expect.arrayContaining(['titleIssues', 'bodyIssues']))
+    return {
+      provider: 'mock',
+      model: 'test',
+      value: '',
+      structured: {
+        pass: true,
+        issues: [],
+        titleIssues: [],
+        bodyIssues: ['“更有温度”与示例无关，停在打开面板这一步'],
+        note: '事实有依据'
+      }
+    }
+  }, copy, sources, [])
+  expect(result.pass).toBe(false)
+  expect(result.issues.join()).toMatch(/正文.*更有温度/)
+})
+
 it('并列对比不引入流程箭头，拒绝 SVG 注入', () => {
   const fig = { ...article.figure!, title: '<script>测试</script>' }
   expect(diagram(fig).svg).toContain('<path')
@@ -102,12 +167,20 @@ it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无�
   const answers = [
     edited,
     {
-      pass: false,
-      issues: ['改标题'],
+      pass: true,
+      issues: [],
+      titleIssues: ['标题故意隐去工具用途，改用原题'],
+      bodyIssues: [],
       note: '需修订'
     },
     { ...edited, title: '修改标题' },
-    { pass: true, issues: [], note: '已修订' }
+    {
+      pass: true,
+      issues: [],
+      titleIssues: [],
+      bodyIssues: [],
+      note: '已修订'
+    }
   ]
   const dates: string[] = []
   const result = await compose({
@@ -118,7 +191,10 @@ it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无�
       expect(schema?.properties).toHaveProperty(answers.length % 2 === 0
         ? 'body'
         : 'pass')
-      dates.push(JSON.parse(prompt).sources[0].publishedOn)
+      const input = JSON.parse(prompt)
+      if (answers.length === 2)
+        expect(input.review.issues.join()).toContain('标题故意隐去工具用途')
+      dates.push(input.sources[0].publishedOn)
       return {
         value: '',
         structured: answers.shift(),
@@ -169,6 +245,7 @@ it('预览中隔离内部审核和圆桌，正文只用本地图，横幅只用 
     warnings: [],
     reviews: [
       {
+        hash: '',
         pass: false,
         issues: ['异常'],
         note: '检查'

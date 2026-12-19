@@ -3,6 +3,7 @@ import { cac } from 'cac'
 import { name, version } from '../package.json' with { type: 'json' }
 import { checkEnvironment } from './doctor.ts'
 import { preview } from './preview.ts'
+import { deliver } from './wechat/draft.ts'
 
 const cli = cac(name)
 
@@ -12,6 +13,12 @@ cli.command('preview', '生成一篇本地预览，保留审核和万事屋记�
   .option('--revise <dir>', '根据之前的预览目录另存修订版')
   .option('--no-roundtable', '跳过万事屋讨论，保留独立审核')
   .action(options => preview(options, console.log))
+
+cli.command('deliver <dir>', '将审核通过的本地预览新建为一篇微信草稿，不发布')
+  .action(async (dir: string) => {
+    const title = await deliver(dir)
+    console.log(`已存入微信草稿箱并回读核对《${title}》`)
+  })
 
 cli.command('doctor [group]', '离线检查配置是否齐全，可指定 ai、wechat 或 ssh')
   .action((group?: string) => {

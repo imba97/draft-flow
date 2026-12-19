@@ -1,0 +1,119 @@
+import type { Client, News } from './api.ts'
+import type { Copy } from './content.ts'
+import { Buffer } from 'node:buffer'
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { z } from 'zod'
+import { plainText } from '../collect/sources.ts'
+import { excerpt, reviewedHash, savedArticleSchema, verify } from '../editor/article.ts'
+import { sourceList } from '../editor/compose.ts'
+import { wechat } from './api.ts'
+import { renderContent } from './content.ts'
+import { withTunnel } from './tunnel.ts'
+
+const meetings = z.array(z.object({
+  stage: z.string(),
+  lines: z.array(z.object({
+    name: z.string(),
+    content: z.string()
+  }))
+}))
+
+export async function prepareDraft(dir: string) {
+  const json = async (file: string) => JSON.parse(await readFile(join(dir, file), 'utf8'))
+  const article = savedArticleSchema.parse(await json('article.json'))
+  const sources = sourceList.parse(await json('sources.json'))
+  const report = await json('review.json')
+  const last = report.reviews.at(-1)
+  if (last?.pass !== true || last.issues?.length !== 0)
+    throw new Error('稿件未通过审核，无法投递')
+  const comments = article.aside
+    ? meetings.parse(await json('roundtable/sessions.json')).find(m => m.stage === 'article')?.lines
+    : []
+  const extra = excerpt(article, comments ?? [])
+  if (verify(article, sources, extra).length)
+    throw new Error('稿件不符合当前写作约束，请用 --revise 重新审核')
+  if (last.hash !== reviewedHash(article, sources, extra))
+    throw new Error('稿件与审核记录不匹配，请用 --revise 重新审核')
+  if ([...article.title].length > 32 || Buffer.byteLength(sources[0]!.url) > 1024)
+    throw new Error('标题或原文地址超过微信限制')
+
+  const copy = { article, sources, extra }
+  const cover = await readFile(join(dir, 'images/cover.png'))
+  const figure = article.figure
+    ? await readFile(join(dir, 'images/figure.png'))
+    : undefined
+  if (!cover.length || cover.length > 10000000 || (figure && (!figure.length || figure.length >= 1000000)))
+    throw new Error('图片大小不符合微信要求')
+  renderContent(copy, figure ? 'images/figure.png' : undefined)
+  return { copy, cover, figure }
+}
+
+interface Draft {
+  copy: Copy
+  cover: Buffer
+  figure?: Buffer
+}
+
+function normalize(html: string) {
+  return plainText(html).replace(/\s+/g, '')
+}
+
+// 微信会把 src 改成 data-src，并把图片路径末尾的尺寸从 /0 改成 /640。
+function matchesFigure(html: string, image?: string) {
+  const tags = html.match(/<img\b[^>]*>/gi) ?? []
+  if (!image)
+    return tags.length === 0
+  const src = tags[0]?.match(/\s(?:data-)?src=["']([^"']+)["']/i)?.[1]
+  if (tags.length !== 1 || !src || !URL.canParse(src))
+    return false
+  const key = (url: URL) => url.hostname + url.pathname.replace(/\/\d+$/, '')
+  return key(new URL(src)) === key(new URL(image))
+}
+
+export async function createDraft(api: Client, draft: Draft, dir: string) {
+  const { copy, cover, figure } = draft
+  const { article, sources } = copy
+  if (await api.find(article.title))
+    throw new Error('微信已有同名草稿，未新建或覆盖')
+  const receipt = join(dir, 'wechat.json')
+  if (existsSync(receipt))
+    throw new Error('此目录可能已投递，请核对草稿箱和 wechat.json')
+  const image = figure
+    ? await api.figure(figure)
+    : undefined
+  const news: News = {
+    title: article.title,
+    author: savedArticleSchema.parse(article).author,
+    digest: article.summary,
+    content_source_url: sources[0]!.url,
+    content: renderContent(copy, image),
+    thumb_media_id: await api.cover(cover)
+  }
+  // 请求结果不明时保留本地标记。再次执行仍先查微信，禁止盲目重发。
+  const record = (status: string) => JSON.stringify({ title: news.title, status }, null, 2)
+  await writeFile(receipt, record('pending'), { flag: 'wx' }).catch(() => {
+    throw new Error('无法创建投递记录，可能已投递，请核对草稿箱和 wechat.json')
+  })
+  const mediaId = await api.add(news)
+  await writeFile(receipt, record('created'))
+  const result = await api.read(mediaId)
+  const item = result[0]
+  if (!item || result.length !== 1 || item.title !== news.title || item.author !== news.author
+    || item.thumb_media_id !== news.thumb_media_id || normalize(item.content) !== normalize(news.content)
+    || item.content_source_url !== news.content_source_url || !matchesFigure(item.content, image)) {
+    throw new Error('微信草稿已创建，回读与本地不一致，请到草稿箱核对，勿重复投递')
+  }
+  await writeFile(receipt, record('verified'))
+}
+
+export async function deliver(path: string) {
+  const dir = resolve(path)
+  const draft = await prepareDraft(dir)
+  await withTunnel(async (agent) => {
+    const api = await wechat(agent)
+    await createDraft(api, draft, dir)
+  })
+  return draft.copy.article.title
+}

@@ -58,7 +58,7 @@ export function createModel(): TextCaller {
 export async function ask<T extends z.ZodObject>(call: TextCaller, system: string, input: unknown, schema: T): Promise<z.output<T>> {
   // ci-kit 将 schema 注册为 submit_reply，普通文本不参与取值。
   const parameters = z.toJSONSchema(schema, { io: 'input', target: 'draft-07' }) as JsonSchema
-  const prompt = JSON.stringify(input)
+  let prompt = JSON.stringify(input)
   let problem = '未收到结构化工具调用'
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -72,6 +72,8 @@ export async function ask<T extends z.ZodObject>(call: TextCaller, system: strin
       const result = schema.safeParse(structured)
       if (result.success)
         return result.data
+      const validation = result.error.issues.slice(0, 6).map(({ path, code, message }) => ({ path, code, message }))
+      prompt = JSON.stringify({ input, validation })
       const fields = result.error.issues.map(i => i.path.join('.')).filter(Boolean).slice(0, 6)
       problem = fields.length
         ? `工具参数不符合约束（${fields.join('、')}）`
