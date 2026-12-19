@@ -26,13 +26,18 @@
   "dependencies": {
     "@ci-kit/ai": "0.6.1",
     "@ci-kit/roundtable": "0.6.1",
+    "@resvg/resvg-js": "^2.6.2",
     "cac": "^7.1.1",
+    "fast-xml-parser": "^5.12.1",
+    "markdown-it": "^15.1.0",
     "parse5": "^8.1.1",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",
     "@initx-plugin/env": "^0.4.4",
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
