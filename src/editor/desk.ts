@@ -6,43 +6,60 @@ import { runRoundtable } from '@ci-kit/roundtable'
 export const banner = 'https://raw.githubusercontent.com/cikit-js/ci-kit/main/.github/assets/yorozuya-roundtable.png'
 
 const briefs = {
-  material: '看完这些候选，你想追问作者什么？挑出一个最能讲故事的具体矛盾，互相拆台，别替作者编故事。',
-  article: '读正文和配图方案，吐槽哪一句像广告，哪一步说不清，哪一处把假设写成了事实。也聊聊看完到底会不会用。'
+  material: '今天翻的是 imba久期 的选题素材。围绕这堆博客和项目里最招人吐槽的细节聊到底。每次保持短句，别替编辑选题、列建议或安排任务。',
+  article: '今天读的是 imba久期 的公众号稿子。围绕稿子里的原话、例子和图互相拆台，吐槽到底。每次保持短句，别给审稿结论、建议清单或行动安排。'
 }
 
 export type Stage = keyof typeof briefs
 export interface Line { name: string, content: string }
 
+export function createDeskCaller(call: TextCaller): TextCaller {
+  const turns = new Map<string, number>()
+  let opening: Promise<string> | undefined
+  return async (options) => {
+    const seat = options.system ?? ''
+    const turn = (turns.get(seat) ?? 0) + 1
+    turns.set(seat, turn)
+    const closing = turn >= 5
+    // ci-kit 同时启动三个席位。按 seats 文件名顺序让首席先开口，
+    // 另外两人的首轮提示此时已经生成，需补上银时刚说的那句。
+    const firstLine = turn === 1 && opening
+      ? await opening
+      : ''
+    const reply = call({
+      ...options,
+      terminalTool: closing
+        ? options.terminalTool
+        : undefined,
+      prompt: firstLine
+        ? `${options.prompt}\n\n## 刚才的开场白\n\n坂田银时：${firstLine}`
+        : options.prompt,
+      timeoutMs: 45000
+    })
+    opening ??= reply.then(result => result.value.trim(), () => '')
+    const result = await reply
+    // 每席四次接话和一次收尾。模型直接回台词时也保留这句，并结束该席。
+    if (closing && !result.structured) {
+      return {
+        ...result,
+        structured: { speech: result.value }
+      }
+    }
+    return result
+  }
+}
+
 export async function discuss(stage: Stage, input: unknown, out: string, call: TextCaller) {
   const title = stage === 'material'
     ? '素材吐槽'
     : '成稿吐槽'
-  let calls = 0
-  const turns = new Map<string, number>()
   const result = await runRoundtable({
     configDir: '.ci-kit/roundtable/desk',
     outDir: join(out, stage),
     topic: title,
     brief: briefs[stage],
     context: JSON.stringify(input),
-    callText: async (options) => {
-      if (++calls > 15)
-        throw new Error('本场发言预算用完')
-      // 三席并发开场，先留两轮给彼此接话，再开放收尾工具。
-      const seat = options.system ?? ''
-      const turn = (turns.get(seat) ?? 0) + 1
-      turns.set(seat, turn)
-      const closing = turn >= 3
-      const direction = closing
-        ? '用 finish_speaking 留下一句收尾的梗。'
-        : '还没到收尾时间。只说一句口语对白，禁止给出工具名、JSON、旁白或总结。先接住另一人的具体话头，没人开口时从自己的角度起个头。'
-      return call({
-        ...options,
-        terminalTool: closing ? options.terminalTool : undefined,
-        prompt: `${options.prompt}\n\n${direction}`,
-        timeoutMs: 45000
-      })
-    }
+    callText: createDeskCaller(call)
   })
   const lines: Line[] = result.record.statements.flatMap((s) => {
     const content = s.content.replace(/\s+/g, ' ').trim()
@@ -60,6 +77,6 @@ export async function discuss(stage: Stage, input: unknown, out: string, call: T
     title,
     lines,
     status: result.status,
-    calls: Math.min(15, calls)
+    calls: result.used
   }
 }
