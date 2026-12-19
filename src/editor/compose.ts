@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { collect, expand } from '../collect/online.ts'
-import { articleSchema, excerpt, review, rules } from './article.ts'
+import { articleSchema, excerpt, review, rules, savedArticleSchema } from './article.ts'
 import { discuss } from './desk.ts'
 import { ask } from './model.ts'
 
@@ -85,7 +85,7 @@ export async function compose(session: Session, options: Options) {
     if (!instruction?.trim() || topic)
       throw new Error('修稿须提供 --instruction，不可同时指定 --topic')
     const dir = resolve(revise)
-    draft = articleSchema.parse(JSON.parse(await readFile(join(dir, 'article.json'), 'utf8')))
+    draft = savedArticleSchema.parse(JSON.parse(await readFile(join(dir, 'article.json'), 'utf8')))
     sources = sourceList.parse(JSON.parse(await readFile(join(dir, 'sources.json'), 'utf8')))
     angle = draft.title
   }
@@ -117,7 +117,8 @@ export async function compose(session: Session, options: Options) {
   }
 
   await save(out, 'sources.json', sources)
-  await save(out, 'draft.json', draft)
+  let article = savedArticleSchema.parse(draft)
+  await save(out, 'draft.json', article)
   const comments = await meeting('article', {
     article: draft,
     instruction,
@@ -128,12 +129,11 @@ export async function compose(session: Session, options: Options) {
     }))
   })
   const reviews: Awaited<ReturnType<typeof review>>[] = []
-  let article = draft
   for (let attempt = 0; attempt < 2; attempt++) {
     log(attempt ? '根据审核意见再修订一次' : '编辑修订，独立核对事实与引文')
     let interrupted = false
     try {
-      article = await ask(call, rules('write'), {
+      const revised = await ask(call, rules('write'), {
         sources,
         angle,
         instruction,
@@ -141,6 +141,7 @@ export async function compose(session: Session, options: Options) {
         comments,
         review: reviews.at(-1)
       }, articleSchema)
+      article = savedArticleSchema.parse(revised)
       const result = await review(call, article, sources, excerpt(article, comments))
       reviews.push(result)
     }

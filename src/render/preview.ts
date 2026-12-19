@@ -2,7 +2,7 @@ import type { Edition, Meeting } from '../editor/compose.ts'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import MarkdownIt from 'markdown-it'
-import { articleSchema, excerpt } from '../editor/article.ts'
+import { excerpt, savedArticleSchema } from '../editor/article.ts'
 import { save } from '../editor/compose.ts'
 import { banner } from '../editor/desk.ts'
 import { escapeText as esc, graphics } from './graphics.ts'
@@ -34,7 +34,7 @@ function notes(edition: Edition, draftHtml: string) {
 
 export async function render(edition: Edition, out: string) {
   const { article, meetings, reviews, sources } = edition
-  const draft = articleSchema.parse(JSON.parse(await readFile(join(out, 'draft.json'), 'utf8')))
+  const draft = savedArticleSchema.parse(JSON.parse(await readFile(join(out, 'draft.json'), 'utf8')))
   const images = await graphics(article, out)
   await save(out, 'images.json', images)
   const css = await readFile(new URL('./preview.css', import.meta.url), 'utf8')
@@ -68,7 +68,7 @@ export async function render(edition: Edition, out: string) {
 <span class="${ok ? '' : 'warning'}">${ok ? '本地预览' : '审核未通过'}</span></nav>
 <main><article id="article">
 <img alt="${esc(article.cover.join(' '))}" src="images/cover.png">
-<h1>${title}</h1><small>imba久期&emsp; /&emsp; 开发手记</small>
+<h1>${title}</h1><small>${esc(article.author)}&emsp; /&emsp; 开发手记</small>
 ${body}${aside}
 <footer><h3>延伸阅读</h3><ol>${links.join('')}</ol></footer></article>
 ${desk}${notes(edition, draftHtml)}
@@ -85,7 +85,7 @@ ${desk}${notes(edition, draftHtml)}
     ? markdown
     : esc(markdown).replaceAll('![', '\\![')
   const notice = ok ? '' : '> 审核未通过，仅供核对。\n\n'
-  await writeFile(join(out, 'article.md'), `${notice}# ${esc(article.title)}\n\n${copy}${tail}\n\n## 延伸阅读\n\n${refs}\n`)
+  await writeFile(join(out, 'article.md'), `${notice}# ${esc(article.title)}\n\n${article.author}\n\n${copy}${tail}\n\n## 延伸阅读\n\n${refs}\n`)
   if (meetings.length) {
     const records = meetings.map(m =>
       `## ${m.title}\n\n${m.lines.map(l => `**${l.name}** ${l.content}`).join('\n\n') || '本场没有有效发言。'}`)

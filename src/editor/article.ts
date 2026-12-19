@@ -39,6 +39,12 @@ export const articleSchema = z.strictObject({
   changes: z.array(short(240)).default([]).describe('修订时记录具体改动，初稿留空')
 })
 
+// 署名由程序统一设置，旧版稿件可以没有 author。
+export const articleAuthor = 'imba久期BOT'
+export const savedArticleSchema = articleSchema.extend({
+  author: z.literal(articleAuthor).default(articleAuthor)
+})
+
 export const reviewSchema = z.strictObject({
   pass: z.boolean().describe('存在实质问题时不通过'),
   issues: z.array(z.string().trim().min(1)).describe('逐条指出哪句与哪条材料冲突及如何修正，通过时留空'),

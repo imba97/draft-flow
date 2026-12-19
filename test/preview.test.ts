@@ -130,11 +130,16 @@ it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无�
   expect(dates).toEqual(Array.from({ length: 4 }).fill('2025-11-18'))
   expect(result?.sources).toEqual(dated)
   expect(result?.meetings).toHaveLength(0)
+  expect(result?.article.author).toBe('imba久期BOT')
   expect(result?.article.title).toBe('修改标题')
   expect(result?.reviews.map(r => r.pass)).toEqual([false, true])
   expect(JSON.parse(await readFile(join(revise, 'article.json'), 'utf8'))).toEqual(article)
   await render(result!, out)
   const page = await readFile(join(out, 'preview.html'), 'utf8')
+  expect(page).toContain('imba久期BOT')
+  expect(await readFile(join(out, 'article.md'), 'utf8')).toContain('imba久期BOT')
+  for (const file of ['draft.json', 'article.json'])
+    expect(JSON.parse(await readFile(join(out, file), 'utf8')).author).toBe('imba久期BOT')
   expect(page).not.toContain('images/figure.png')
   expect(page).not.toContain(banner)
 })
@@ -151,7 +156,7 @@ it('编辑服务中断时留下可以重新修订的未审核稿', async () => {
   }, { revise, instruction: '试改', roundtable: false })
   expect(result?.reviews.at(-1)?.pass).toBe(false)
   expect(result?.warnings).toHaveLength(1)
-  expect(JSON.parse(await readFile(join(out, 'article.json'), 'utf8'))).toEqual(article)
+  expect(JSON.parse(await readFile(join(out, 'article.json'), 'utf8'))).toEqual({ ...article, author: 'imba久期BOT' })
 })
 
 it('预览中隔离内部审核和圆桌，正文只用本地图，横幅只用 ci-kit 地址', async () => {
@@ -159,7 +164,7 @@ it('预览中隔离内部审核和圆桌，正文只用本地图，横幅只用 
   await mkdir(join(transcript, 'roundtable'))
   await save(transcript, 'draft.json', article)
   await render({
-    article: { ...article, body: `${article.body}\n\n<script>test</script> ![x](https://invalid.example)` },
+    article: { ...article, author: 'imba久期BOT', body: `${article.body}\n\n<script>test</script> ![x](https://invalid.example)` },
     sources,
     warnings: [],
     reviews: [
