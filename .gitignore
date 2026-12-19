@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.*.example
+/known_hosts
+node_modules/
+out/
+dist/
+coverage/
+roundtable-out/
+.state/
+*.log
+*.tsbuildinfo
+.eslintcache
+.DS_Store
+Thumbs.db

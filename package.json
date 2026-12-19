@@ -1,0 +1,53 @@
+{
+  "name": "draft-flow",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.30.1",
+  "description": "从个人博客和开源项目生成微信公众号草稿",
+  "author": {
+    "name": "imba97",
+    "url": "https://github.com/imba97"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "dev": "esno src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint --cache",
+    "lint:fix": "eslint --cache --fix",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm test",
+    "prepare": "simple-git-hooks"
+  },
+  "dependencies": {
+    "@ci-kit/ai": "0.6.1",
+    "@ci-kit/roundtable": "0.6.1",
+    "cac": "^7.1.1",
+    "parse5": "^8.1.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@antfu/eslint-config": "^10.0.0",
+    "@initx-plugin/env": "^0.4.4",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "esno": "^4.8.0",
+    "initx": "^0.4.5",
+    "jiti": "^2.7.0",
+    "nano-staged": "^1.0.2",
+    "simple-git-hooks": "^2.14.0",
+    "typescript": "6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "pnpm exec nano-staged"
+  },
+  "nano-staged": {
+    "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,jsonc,json5,md}": "eslint --cache --fix"
+  }
+}
