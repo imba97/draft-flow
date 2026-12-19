@@ -37,8 +37,17 @@ const sourceList = z.array(z.object({
   id: z.string().regex(/^S\d+$/),
   url: z.string().url().startsWith('https://'),
   title: z.string(),
-  body: z.string().min(1).max(6500)
+  body: z.string().min(1).max(6500),
+  publishedOn: z.iso.date().optional()
 })).min(1).max(4)
+
+export function selectionSchema(count: number) {
+  return z.strictObject({
+    index: z.number().int().min(-1).max(count - 1).describe('候选编号，无合适题目时选 -1'),
+    angle: z.string().describe('文章要讲的问题和切入角度'),
+    reason: z.string().trim().min(1).describe('选中或放弃的原因')
+  })
+}
 
 export async function compose(session: Session, options: Options) {
   const { out, call, log } = session
@@ -89,16 +98,13 @@ export async function compose(session: Session, options: Options) {
       title,
       summary,
       blog: blog?.url,
+      publishedOn: blog?.publishedOn,
       repo
     }))
     await save(out, 'candidates.json', { counts: batch.counts, list, warnings })
     const opinions = await meeting('material', { list, instruction })
     log('编辑正在选择角度')
-    const decision = await ask(call, rules('select'), { list, opinions, instruction }, z.object({
-      index: z.number().int().min(-1).max(list.length - 1),
-      angle: z.string(),
-      reason: z.string().min(1)
-    }))
+    const decision = await ask(call, rules('select'), { list, opinions, instruction }, selectionSchema(list.length))
     await save(out, 'selection.json', decision)
     if (decision.index === -1) {
       log(`本次没有合适的题目。${decision.reason}`)
@@ -117,6 +123,7 @@ export async function compose(session: Session, options: Options) {
     instruction,
     sources: sources.map(s => ({
       id: s.id,
+      publishedOn: s.publishedOn,
       excerpt: s.body.slice(0, 1200)
     }))
   })

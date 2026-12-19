@@ -71,6 +71,14 @@ it('强制逐字引文、图位与来源一致', () => {
   expect(errors.join()).toMatch(/图位.*S1 不存在.*逐字引文/)
 })
 
+it('允许命令里的尖括号和注释，拦截正文里的 HTML、图片和一级标题', () => {
+  const check = (text: string) => verify({ ...article, body: `${article.body}\n\n${text}` }, sources)
+  expect(check('~~~bash\n# 指定设备\nnpx flash-debug --device <device-id>\n~~~')).toEqual([])
+  expect(check('参数 `<device-id>` 指设备编号')).toEqual([])
+  for (const text of ['# 重复标题', '正文 <b>HTML</b>', '![图](https://example.com/a.png)'])
+    expect(check(text).join()).toMatch(/HTML/)
+})
+
 it('并列对比不引入流程箭头，拒绝 SVG 注入', () => {
   const fig = { ...article.figure!, title: '<script>测试</script>' }
   expect(diagram(fig).svg).toContain('<path')
@@ -84,7 +92,8 @@ it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无�
   const revise = await temp()
   const out = await temp()
   await save(revise, 'article.json', article)
-  await save(revise, 'sources.json', sources)
+  const dated = sources.map(s => ({ ...s, publishedOn: '2025-11-18' }))
+  await save(revise, 'sources.json', dated)
   const edited = {
     ...article,
     body: article.body.replace('[[figure]]', ''),
@@ -100,15 +109,26 @@ it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无�
     { ...edited, title: '修改标题' },
     { pass: true, issues: [], note: '已修订' }
   ]
+  const dates: string[] = []
   const result = await compose({
     out,
     log: () => {},
-    call: async () => ({
-      value: JSON.stringify(answers.shift()),
-      provider: 'mock',
-      model: 'test'
-    })
+    call: async ({ prompt, system, schema }) => {
+      expect(system).toMatch(/本次写稿日期为 \d{4}-\d{2}-\d{2}/)
+      expect(schema?.properties).toHaveProperty(answers.length % 2 === 0
+        ? 'body'
+        : 'pass')
+      dates.push(JSON.parse(prompt).sources[0].publishedOn)
+      return {
+        value: '',
+        structured: answers.shift(),
+        provider: 'mock',
+        model: 'test'
+      }
+    }
   }, { revise, instruction: '去掉图', roundtable: false })
+  expect(dates).toEqual(Array.from({ length: 4 }).fill('2025-11-18'))
+  expect(result?.sources).toEqual(dated)
   expect(result?.meetings).toHaveLength(0)
   expect(result?.article.title).toBe('修改标题')
   expect(result?.reviews.map(r => r.pass)).toEqual([false, true])

@@ -1,0 +1,96 @@
+import type { JsonSchema } from '@ci-kit/ai'
+import { expect, it } from 'vitest'
+import { articleSchema, reviewSchema, rules } from '../src/editor/article.ts'
+import { selectionSchema } from '../src/editor/compose.ts'
+import { ask } from '../src/editor/model.ts'
+
+const decision = { index: 0, angle: '工具的来由', reason: '有原文' }
+
+function reply(structured?: Record<string, unknown>, value = '') {
+  return {
+    structured,
+    value,
+    provider: 'mock',
+    model: 'mock'
+  }
+}
+
+it('选题只读取工具实参，候选范围随列表长度变化', async () => {
+  const selected = await ask(async ({ schema, system, prompt }) => {
+    expect(schema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        index: { type: 'integer', minimum: -1, maximum: 2 }
+      },
+      required: ['index', 'angle', 'reason']
+    })
+    expect(system).not.toContain('JSON')
+    expect(prompt).toBe('{}')
+    return reply(decision, '无关的普通文本')
+  }, rules('select'), {}, selectionSchema(3))
+  expect(selected).toEqual(decision)
+})
+
+it('模型只在普通文本里返回正确的 JSON 也不能通过', async () => {
+  let calls = 0
+  const result = ask(async () => {
+    calls++
+    return reply(undefined, JSON.stringify(decision))
+  }, rules('select'), {}, selectionSchema(1))
+  await expect(result).rejects.toThrow(/结构化工具调用/)
+  expect(calls).toBe(2)
+})
+
+it('zod 拒绝超出候选范围的参数，第二次仍使用同一工具约束', async () => {
+  const schemas: (JsonSchema | undefined)[] = []
+  const selected = await ask(async ({ schema }) => {
+    schemas.push(schema)
+    return reply({
+      ...decision,
+      index: schemas.length === 1
+        ? 2
+        : 0
+    })
+  }, rules('select'), {}, selectionSchema(1))
+  expect(schemas).toHaveLength(2)
+  expect(schemas[0]).toBeDefined()
+  expect(schemas[1]).toEqual(schemas[0])
+  expect(selected).toEqual(decision)
+})
+
+it('写稿工具约束封面、图、证据和可选彩蛋', async () => {
+  let sent: JsonSchema | undefined
+  const request = ask(async ({ schema }) => {
+    sent = schema
+    return reply({ title: '缺正文' })
+  }, rules('write'), {}, articleSchema)
+  await expect(request).rejects.toThrow(/body/)
+  expect(sent?.properties.cover).toMatchObject({
+    type: 'array',
+    minItems: 2,
+    maxItems: 2,
+    items: { type: 'string', maxLength: 12 }
+  })
+  expect(sent?.properties.figure?.anyOf).toContainEqual({ type: 'null' })
+  expect(sent?.properties.evidence?.items?.required).toEqual(['claim', 'source', 'quote'])
+  expect(sent?.required).not.toContain('aside')
+  expect(sent?.properties.aside?.items?.type).toBe('integer')
+})
+
+it('审核工具拒绝未知属性，普通调用失败不重试', async () => {
+  const request = ask(async () => reply({
+    pass: true,
+    issues: [],
+    note: '有来源',
+    extra: true
+  }), rules('review'), {}, reviewSchema)
+  await expect(request).rejects.toThrow()
+  let calls = 0
+  const failed = ask(async () => {
+    calls++
+    throw new Error('连接不可用')
+  }, rules('review'), {}, reviewSchema)
+  await expect(failed).rejects.toThrow('连接不可用')
+  expect(calls).toBe(1)
+})

@@ -2,17 +2,20 @@ import type { DefaultTreeAdapterMap } from 'parse5'
 import { XMLParser } from 'fast-xml-parser'
 import { parseFragment } from 'parse5'
 import { z } from 'zod'
+import { publicationDate } from '../dates.ts'
 
 export interface Source {
   title: string
   url: string
   body: string
+  publishedOn?: string
 }
 
 export interface Candidate {
   id: string
   title: string
   summary: string
+  searchHint?: string
   blog?: Source
   repo?: string
   page?: string
@@ -57,7 +60,7 @@ export function blogEntries(xml: string): Candidate[] {
     const result = itemSchema.safeParse(entry)
     if (!result.success)
       return []
-    const { title, link, description, pubDate } = result.data
+    const { title, link, pubDate } = result.data
     const body = plainText(result.data['content:encoded'])
     if (!body)
       return []
@@ -65,8 +68,15 @@ export function blogEntries(xml: string): Candidate[] {
       {
         id: link.replace(/\/$/, '').split('/').pop()!,
         title,
-        summary: `${pubDate.slice(0, 16)} ${plainText(description || body).slice(0, 190)}`,
-        blog: { title, url: link, body }
+        // RSS 的概述可能混淆年限和做法，选题也直接摘自作者正文。
+        searchHint: plainText(result.data.description).slice(0, 190),
+        summary: body.replace(/\s+/g, ' ').slice(0, 190),
+        blog: {
+          title,
+          url: link,
+          body,
+          publishedOn: publicationDate(pubDate)
+        }
       }
     ]
   })
@@ -133,7 +143,7 @@ export function shortlist(blogs: Candidate[], projects: Candidate[], topic = '')
   ]
   const linked = new Set<string>()
   const merged = blogs.map((blog) => {
-    const text = normalized(`${blog.title} ${blog.summary} ${blog.blog?.body.slice(0, 450)}`)
+    const text = normalized(`${blog.title} ${blog.searchHint ?? ''} ${blog.blog?.body.slice(0, 450)}`)
     const match = unique.filter(p => p.id.length >= 4 && text.includes(normalized(p.id)))
       .sort((a, b) => b.id.length - a.id.length)[0]
     if (match) {
@@ -169,6 +179,7 @@ export function shortlist(blogs: Candidate[], projects: Candidate[], topic = '')
     c.id,
     c.repo,
     c.summary,
+    c.searchHint,
     c.blog?.url
   ].join(' ')).includes(needle))
   return matches.slice(0, 10)

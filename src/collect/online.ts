@@ -107,8 +107,6 @@ export async function expand(candidate: Candidate, warnings: string[]) {
     throw new Error('清理后没有可用于写稿的正文')
   return usable.map((s, index) => ({
     id: `S${index + 1}`,
-    title: s.title,
-    url: s.url,
-    body: s.body
+    ...s
   }))
 }

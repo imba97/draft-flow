@@ -1,8 +1,6 @@
 import { validateRoundtable } from '@ci-kit/roundtable'
 import { expect, it } from 'vitest'
-import { z } from 'zod'
 import { createDeskCaller } from '../src/editor/desk.ts'
-import { ask } from '../src/editor/model.ts'
 
 it('三席配置可由 ci-kit 加载', async () => {
   expect(await validateRoundtable({ configDir: '.ci-kit/roundtable/desk' })).toEqual({ ok: true })
@@ -36,16 +34,4 @@ it('银时先开场，另外两席听到原话后接话，四次发言前不催�
     expect(last.structured?.speech).toBe(last.value)
   }
   expect(prompts.slice(3)).toEqual(Array.from({ length: 12 }).fill('翻素材'))
-})
-
-it('结构不符时至多修复一次，拒绝不可解析的输出', async () => {
-  let calls = 0
-  const request = ask(async () => {
-    calls++
-    return { value: '{}', provider: 'mock', model: 'test' }
-  }, '编辑', {}, z.object({
-    title: z.string()
-  }))
-  await expect(request).rejects.toThrow(/title/)
-  expect(calls).toBe(2)
 })
