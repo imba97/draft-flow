@@ -1,8 +1,10 @@
 # draft-flow
 
-一个喜欢折腾的开发者的个人记录。每周两次，GitHub Actions 从 imba97 的公开项目和博客中寻找话题，写成带配图的公众号文章，送进微信草稿箱，由本人决定是否发布。
+一个喜欢折腾的开发者的个人记录。从 imba97 的公开项目和博客中寻找话题，写成带配图的公众号文章，送进微信草稿箱，由本人决定是否发布。
 
-**当前进度**　已支持在线选题、两场万事屋圆桌、写作、审核、程序配图、本地预览、修稿和新建微信草稿。更新微信原稿、Issue 历史记录和定时工作流尚未接入。
+**当前进度**　已支持在线选题、两场万事屋圆桌、写作、审核、程序配图、本地预览、修稿和新建微信草稿。更新微信原稿、[创作数据仓库](content-hub/design/data-repository.md)和定时工作流尚未接入。
+
+[内容中枢](content-hub/README.md)汇集了作者偏好、写作规则、选题模板、提示词、万事屋配置和项目设计文档。
 
 ## 本地开发
 
@@ -18,7 +20,7 @@ pnpm dev --help
 
 安装依赖时，`prepare` 通过 simple-git-hooks 初始化 `pre-commit`。提交前，nano-staged 对暂存的脚本、JSON 和 Markdown 文件执行 `eslint --cache --fix`，规则见 [ESLint 配置](eslint.config.ts)。修改钩子配置后可执行 `pnpm run prepare` 重新安装。
 
-按[分组配置说明](ai-docs/design-docs/content-pipeline/environment.md)准备需要的环境变量，再运行以下命令。
+按[分组配置说明](content-hub/design/environment.md)准备需要的环境变量，再运行以下命令。
 
 ```sh
 pnpm exec ix env profile status --offline
@@ -58,7 +60,7 @@ pnpm dev preview --topic https://imba97.com/post/809 --instruction "直接改编
 pnpm dev preview --revise out/原目录名 --instruction "精简开头，保留上报示例和图"
 ```
 
-[写作约束](guidance/writing.md)由编辑和审核共用。[各阶段提示词](prompts)与[万事屋配置](.ci-kit/roundtable/desk)可分别调整。当前用程序绘制封面、线性流程、单向模块依赖和并列比较图。Windows 使用微软雅黑，macOS 使用苹方，Linux 请安装 Noto Sans CJK SC。Seedream 仍在规划中。
+[写作约束](content-hub/writing/rules.md)由编辑和审核共用。[各阶段提示词](content-hub/prompts)与[万事屋配置](content-hub/roundtable/desk)可分别调整。当前用程序绘制封面、线性流程、单向模块依赖和并列比较图。Windows 使用微软雅黑，macOS 使用苹方，Linux 请安装 Noto Sans CJK SC。Seedream 仍在规划中。
 
 ### 存入微信公众号草稿箱
 
@@ -74,22 +76,53 @@ pnpm dev deliver out/本次目录名
 
 ## 完整流程规划
 
+按[任务频率](content-hub/design/operations.md#任务频率)每小时检查灵感 Issue，每天采集素材和挖掘选题，每周整理一次选题池、安排两次自动创作。没有新内容且没有待完成的创作任务时跳过 AI 调用，数据变化后再生成索引和首页。
+
+计划按[问题类型修订](content-hub/review/checklist.md#退回修订与停止条件)，含首审最多三轮。核心素材不足时提前结束。新稿未通过审核就丢弃失败稿，将原因和修改建议记入关联选题，等有相关新素材再[重新评选](content-hub/design/topic-pool.md#审核失败后再选)。GitHub 不保留生成的文章，包括初稿、修订稿、定稿和 HTML 预览。
+
+封面和正文成品图只上传到微信公众号素材库。GitHub 仅保留底图等可复用的[创作素材](content-hub/design/graphics.md#图片存放与复用)，归档不附带成品图片。
+
+自动触发和手动触发共用[同一套创作流程](content-hub/design/operations.md#运行入口)。调用 AI 前先[检查出口服务器和微信草稿接口](content-hub/design/operations.md#创作前检查)，不可用时跳过本次创作。审核和排版检查通过后，自动将成稿写入微信草稿箱，回读核对成功后记账。无需提前确认，不另发成稿通知。作者自行管理微信草稿箱，在微信端预览、修改和发布。程序不统计草稿数量，积压不影响创作频率。
+
+明确的权限或配置错误会立即[暂停自动创作](content-hub/design/operations.md#暂停与人工恢复)。临时故障按投递结果计数，同一次运行内的重试合计一次，连续三次失败后暂停。修复后由作者手动恢复。
+
 ```mermaid
 flowchart TD
-    A["每周两次 / 手动指定主题"] --> B["在线读取博客、项目索引和 GitHub 动态"]
-    H["GitHub Issue · 已写文章"] --> C
-    B --> C["找出没写过的角度"]
+    A["每周两次定时创作"] --> AA{"自动创作已暂停吗？"}
+    AA -->|是| N["跳过 AI 调用"]
+    AA -->|否| B{"有新输入或待完成的创作任务吗？"}
+    B -->|没有| N
+    B -->|有| T{"出口服务器和微信接口可用吗？"}
+    T -->|暂时不可用| N
+    T -->|权限或配置错误| AB["暂停自动创作，等待人工恢复"]
+    T -->|是| C["找出没写过的角度"]
+    M["手动触发创作，可指定主题"] --> B
+    H["draft-flow-data · 选题池与文章台账"] --> C
     C --> D["万事屋吐槽素材，编辑选题"]
     D -->|没有合适的话题| E["说明原因，本次结束"]
     D -->|选中一个话题| F["读原文和源码，写初稿与配图方案"]
     F --> G["万事屋读稿，编辑修订"]
-    R["手动指定原稿和修改意见"] --> S["核对微信原稿，按意见局部修改"]
+    R["手动指定原稿和修改意见"] --> U{"预检通过且原稿核对无误吗？"}
+    U -->|权限或配置错误| AB
+    U -->|其他未通过情况| N
+    U -->|是| S["按意见局部修改"]
     S --> G
-    G --> I["核对事实，程序绘图，生成封面"]
-    I --> J["检查手机预览"]
-    J -->|仅预览| K["输出预览和审核结果"]
-    J -->|通过且允许写入| L["新建或更新微信草稿"]
-    L -->|微信确认成功| H
+    G --> O{"事实与文风审核"}
+    O -->|通过| I["程序绘图，生成封面"]
+    O -->|可修订且未满三轮| P["补查事实或局部改写"]
+    P --> O
+    O -->|核心素材不足或三轮未通过| Q["停止投递，丢弃失败稿并记录建议"]
+    I --> J{"手机排版和投递检查通过吗？"}
+    J -->|否| K["停止投递，记录原因"]
+    J -->|是| L["上传图片，新建或更新微信草稿"]
+    L -->|回读核对成功| H
+    L -->|可重试且确认未写入| V{"还有重试次数吗？"}
+    V -->|有| L
+    L -->|权限或配置错误| AB
+    V -->|用尽| W["丢弃本次稿件，计一次失败"]
+    W -->|连续三次| AB
+    W -->|未满三次| AC["下次预检通过后重新创作"]
+    L -->|结果不明| X["暂停重发，先核对微信"]
 ```
 
 ### 写什么
@@ -112,17 +145,20 @@ flowchart TD
 - 万事屋在选题和成稿时各聊一次。偶尔把有趣的几句放在文末，正文始终以作者自己的口吻讲述。
 - 技术图用程序绘制。封面和确有必要的插画可调用 Seedream，感悟文章允许没有正文配图。
 - 支持手动修稿，更新同一篇微信草稿。所有流程都停在草稿箱。
-- 仓库维护程序、约束和模板。素材在线读取，写过什么记在一个 Issue 里，中间产物短期保留。
+- 代码仓库维护程序、约束和模板。独立数据仓库长期保存选题池和文章台账。仅对不含正文的[运行记录](content-hub/design/data-repository.md#稿件与运行记录)按入稿成功 30 天、审核失败 7 天的期限清理。
 
 ## 方案与实施顺序
 
-1. [创作流程与约束边界](ai-docs/design-docs/content-pipeline/pipeline.md)　先细化个人口吻、选题、事实和配图规则，用项目介绍与博客改编各试写一篇。
-2. [配图适配器](ai-docs/design-docs/content-pipeline/graphics.md)　按用途匹配绘图工具，用手机预览验收正文、图注和封面，再验证修稿能保留未改动的内容。
-3. [GitHub Actions 与台账](ai-docs/design-docs/content-pipeline/operations.md)　接入微信和 Issue，验证定时运行、手动修稿与重复运行。
+[后续问题与推荐方案](content-hub/design/decisions.md)汇总了日常取舍、实施顺序和需要作者确认的事项。[写作偏好如何更新](content-hub/writing/style-learning.md)说明如何从新博客和重复修改中提炼建议。
+
+1. [创作流程与约束边界](content-hub/design/pipeline.md)　先细化个人口吻、选题、事实和配图规则，用项目介绍与博客改编各试写一篇。
+2. [配图适配器](content-hub/design/graphics.md)　按用途匹配绘图工具，用手机预览验收正文、图注和封面，再验证修稿能保留未改动的内容。
+3. [GitHub Actions 与台账](content-hub/design/operations.md)　接入微信和数据仓库，验证定时创作、手动创作、修稿与重复运行。
+4. [风格回顾](content-hub/writing/style-learning.md)　按文章类型归纳观察，作者确认后再更新长期规则。
 
 ## 配置入口
 
-[环境变量分组与 initx env](ai-docs/design-docs/content-pipeline/environment.md) 说明了如何按需加载三组独立配置。模板分别为 [AI](.env.ai.example)、[个人公众号](.env.wechat.example) 和 [SSH 隧道](.env.ssh.example)。
+[环境变量分组与 initx env](content-hub/design/environment.md) 说明了如何按需加载三组独立配置。模板分别为 [AI](.env.ai.example)、[个人公众号](.env.wechat.example) 和 [SSH 隧道](.env.ssh.example)。
 
 ## 开源协议
 

@@ -1,18 +1,18 @@
 # 环境变量分组与 initx env
 
-[整体方案](../../../README.md) · [运行与台账](operations.md)
+[整体方案](../../README.md) · [运行与台账](operations.md)
 
 按用途拆分，每个可复用的本地文件对应一个独立的 initx env store。新项目只取需要的那一组。
 
 | 分组 | 本地文件或注入方式 | Store | 使用者 |
 | --- | --- | --- | --- |
-| AI | [`.env.ai`](../../../.env.ai.example) | `ai` | 需要文本生成或图像生成的项目 |
-| 个人公众号 | [`.env.wechat`](../../../.env.wechat.example) | `wechat-imba97` | 读取原稿、上传图片、创建或更新微信草稿 |
-| 微信出口 SSH | [`.env.ssh`](../../../.env.ssh.example)，密钥用 `ix env file` 管理 | `draft-flow-ssh` | 仅用于建立到微信 API 的隧道 |
-| GitHub 仓库 | Actions 自带 `GITHUB_TOKEN`，本地按需使用当前会话授权 | 无 | 查询公开仓库、读取和更新本仓库 Issue |
+| AI | [`.env.ai`](../../.env.ai.example) | `ai` | 需要文本生成或图像生成的项目 |
+| 个人公众号 | [`.env.wechat`](../../.env.wechat.example) | `wechat-imba97` | 读取原稿、上传图片、创建或更新微信草稿 |
+| 微信出口 SSH | [`.env.ssh`](../../.env.ssh.example)，密钥用 `ix env file` 管理 | `draft-flow-ssh` | 仅用于建立到微信 API 的隧道 |
+| GitHub 仓库 | 读取代码与写入数据分别授权，写入仅针对 `imba97/draft-flow-data` | 无 | 查询公开仓库、维护[选题池和文章台账](data-repository.md) |
 | 配置仓库访问 | Actions Secret 或本机会话的 `INITX_ENV_TOKEN` | 无 | 仅供 initx env 读取 `imba97/env` |
 
-不再维护汇总所有凭据的根 `.env`。每个变量只归一组，重复定义时报出变量名和来源，不打印值。运行频率、来源白名单、台账编号、配图预算和开关等非敏感设置进项目配置。每次的主题、修改意见和预览开关走工作流输入。
+不再维护汇总所有凭据的根 `.env`。每个变量只归一组，重复定义时报出变量名和来源，不打印值。运行频率、来源白名单、台账编号、配图预算和开关等非敏感设置进项目配置。每次的主题和修改意见走工作流输入。
 
 ## AI 共享约定
 
@@ -28,7 +28,7 @@ Seedream 适配器负责处理运行时鉴权，详见[生图请求与验证条�
 
 ## 配置仓库
 
-项目根目录的 [initx-env.config.ts](../../../initx-env.config.ts) 指向 GitHub 私有仓库 `imba97/env` 的 `main` 分支和 `stores` 目录。该文件只保存仓库定位信息。进入项目目录执行 `ix env profile status --offline` 可检查匹配到的配置。
+项目根目录的 [initx-env.config.ts](../../initx-env.config.ts) 指向 GitHub 私有仓库 `imba97/env` 的 `main` 分支和 `stores` 目录。该文件只保存仓库定位信息。进入项目目录执行 `ix env profile status --offline` 可检查匹配到的配置。
 
 ### 本地管理
 
@@ -69,14 +69,15 @@ ix env file check draft-flow-ssh
 
 ### Actions 按阶段加载
 
-CI 用 `ix env run` 按需加载。下列脚本名为预定接口。`with-tunnel` 只在微信读写时启动隧道，连接就绪后从子进程环境移除密钥内容，再执行微信命令。读回原稿后只把必要的稿件内容交给创作阶段。
+CI 用 `ix env run` 按需加载。下列脚本名为预定接口。各阶段仅在前一步成功后执行，[创作前检查](operations.md#创作前检查)失败就跳过后续步骤。`with-tunnel` 只在微信读写时启动隧道，连接就绪后从子进程环境移除密钥内容，再执行微信命令。读回原稿后只把必要的稿件内容交给创作阶段。
 
 ```sh
-pnpm exec ix env run ai --config initx-env.config.ts -- pnpm run compose
+pnpm exec ix env run draft-flow-ssh --config initx-env.config.ts -- pnpm run with-tunnel -- pnpm exec ix env run wechat-imba97 --config initx-env.config.ts -- pnpm run preflight &&
+pnpm exec ix env run ai --config initx-env.config.ts -- pnpm run compose &&
 pnpm exec ix env run draft-flow-ssh --config initx-env.config.ts -- pnpm run with-tunnel -- pnpm exec ix env run wechat-imba97 --config initx-env.config.ts -- pnpm run deliver
 ```
 
-- 仅在相应步骤提供 `INITX_ENV_TOKEN`，业务代码按白名单向各模块传递必要字段。普通新稿预览不拉取公众号组。
+- 仅在相应步骤提供 `INITX_ENV_TOKEN`，业务代码按白名单向各模块传递必要字段。预检和投递分别加载 SSH 和公众号组，创作阶段只加载 AI 组。
 - CI 使用仅可读取配置仓库的凭据。**同一仓库内的 store 分组只方便复用，仓库读取权限仍覆盖整个仓库。** 仅向可信项目提供访问权限，避免在外部 PR 中注入。
 - 确认配置仓库为私有且访问范围合适。initx env 的常规变量会进入配置仓库历史，密钥泄露时应轮换。项目仅提交空值模板和非敏感默认值。
-- 实际文件由 [Git 忽略规则](../../../.gitignore) 排除。日志、Issue、模型上下文和运行产物禁止包含配置文件、访问令牌或凭据。上传产物使用明确的文件清单。
+- 实际文件由 [Git 忽略规则](../../.gitignore) 排除。日志、Issue、模型上下文和运行产物禁止包含配置文件、访问令牌或凭据。上传产物使用明确的文件清单。

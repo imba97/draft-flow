@@ -54,7 +54,7 @@ export async function discuss(stage: Stage, input: unknown, out: string, call: T
     ? '素材吐槽'
     : '成稿吐槽'
   const result = await runRoundtable({
-    configDir: '.ci-kit/roundtable/desk',
+    configDir: 'content-hub/roundtable/desk',
     outDir: join(out, stage),
     topic: title,
     brief: briefs[stage],

@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createDeskCaller } from '../src/editor/desk.ts'
 
 it('三席配置可由 ci-kit 加载', async () => {
-  expect(await validateRoundtable({ configDir: '.ci-kit/roundtable/desk' })).toEqual({ ok: true })
+  expect(await validateRoundtable({ configDir: 'content-hub/roundtable/desk' })).toEqual({ ok: true })
 })
 
 it('银时先开场，另外两席听到原话后接话，四次发言前不催收尾', async () => {

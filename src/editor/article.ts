@@ -59,8 +59,8 @@ export type Article = z.infer<typeof articleSchema>
 export type EvidenceSource = Source & { id: string }
 
 export function rules(task: 'select' | 'write' | 'review') {
-  const shared = readFileSync('guidance/writing.md', 'utf8')
-  return `本次写稿日期为 ${authorDate(new Date())}（北京时间）。\n\n${shared}\n\n${readFileSync(`prompts/${task}.md`, 'utf8')}`
+  const shared = readFileSync('content-hub/writing/rules.md', 'utf8')
+  return `本次写稿日期为 ${authorDate(new Date())}（北京时间）。\n\n${shared}\n\n${readFileSync(`content-hub/prompts/${task}.md`, 'utf8')}`
 }
 
 // 这里只解析标记，不渲染 HTML。代码示例中的 <device-id> 等占位符应当保留。
