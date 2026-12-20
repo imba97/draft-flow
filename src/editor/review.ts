@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 export const phases = ['全面审核', '修订复核', '最终核对'] as const
 const text = z.string().trim().min(1)
+// 显式保留空字符串边界，让 Zod 输出 ci-kit 0.6.1 支持的 anyOf 而非多值 type。
+const nullableText = z.string().trim().min(0).nullable()
 const id = text.max(80).describe('用简短且唯一的根因名称作 ID，例如“分配建议写成亲历”。同一问题跨轮复用原 ID')
 const severity = z.enum(['建议', '修订', '阻断'])
 
@@ -19,11 +21,12 @@ const resolutionSchema = z.strictObject({
 })
 
 export const reviewSchema = z.strictObject({
-  issues: z.array(issueSchema.extend({
-    id: id.refine(value => !value.startsWith('校验-'), '程序校验由代码生成，不要重复报告')
-  })).describe('仍存在的问题，同一根因只报一次'),
+  issues: z.array(issueSchema).describe('同一根因只报一次。与 checks 重复时沿用对应校验 ID，不要另起 ID'),
   resolved: z.array(resolutionSchema).describe('已核实解决或撤销的上轮问题，首轮留空'),
-  coreGap: z.string().trim().min(1).nullable().describe('仅当现有材料完全无法支撑选题且无法通过删改解决时写明缺口，否则填 null'),
+  coverFeatureSource: nullableText.optional().describe('支持封面小字的原文编号，如 S1。无小字、无法核实或不适合时填 null，自动省略小字'),
+  coreGap: nullableText.transform(value => !value || /^(?:无|没有|无缺口|无核心素材缺口|无核心缺口|无缺失|不适用|none|null|n\/?a)[。.!！]?$/i.test(value)
+    ? null
+    : value).describe('仅当现有材料完全无法支撑选题且无法通过删改解决时写明缺口，否则填 null'),
   note: text.describe('最关键的核对依据和结论')
 })
 
@@ -55,6 +58,19 @@ function mergeIssues(issues: Issue[]) {
   return merged
 }
 
+function repeatedCheck(issue: Issue, check: Issue) {
+  const reason = normalize(check.reason)
+  const report = normalize(issue.reason)
+  if (issue.id === check.id || report.includes(reason) || issue.reason.includes(check.id))
+    return true
+  // 引文可直接定位到原文和错误片段，不能只按来源合并不同引文。
+  const quote = check.reason.match(/^(S\d+) 中找不到逐字引文「(.+)」，重新选取/s)
+  if (!quote)
+    return false
+  const text = normalize(issue.target + issue.reason)
+  return text.includes(quote[1]!) && text.includes(normalize(quote[2]!)) && /逐字|原文中找不到|引文不/.test(report)
+}
+
 function passes(round: number, issues: Issue[]) {
   return !issues.some(i => i.severity === '阻断' || (round < phases.length && i.severity === '修订'))
 }
@@ -63,10 +79,23 @@ export function assess(verdict: Verdict, previous: Review | undefined, checks: I
   const round = (previous?.round ?? 0) + 1
   const prior = previous?.issues ?? []
   const canonicalId = (key: string) => prior.find(i => i.number === key)?.id ?? key
-  const reported = verdict.issues.map(issue => ({
-    ...issue,
-    id: canonicalId(issue.id)
-  }))
+  const program = checks.map(check => ({ ...check }))
+  const reported: Issue[] = []
+  for (const issue of verdict.issues) {
+    const key = canonicalId(issue.id)
+    const check = program.find(c => repeatedCheck({ ...issue, id: key }, c))
+    if (check) {
+      if (severity.options.indexOf(issue.severity) > severity.options.indexOf(check.severity))
+        check.severity = issue.severity
+      continue
+    }
+    reported.push({
+      ...issue,
+      id: key.startsWith('校验-')
+        ? `模型-${key}`
+        : key
+    })
+  }
   const resolved: Verdict['resolved'] = []
   for (const issue of prior) {
     if (issue.id.startsWith('校验-')) {
@@ -82,7 +111,7 @@ export function assess(verdict: Verdict, previous: Review | undefined, checks: I
   const pending = prior.filter(i => i.severity !== '建议' && !i.id.startsWith('校验-')
     && !resolved.some(r => r.id === i.id))
   const issues = [
-    ...checks,
+    ...program,
     ...mergeIssues([
       ...reported,
       ...pending

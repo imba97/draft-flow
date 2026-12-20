@@ -1,6 +1,7 @@
 import type { TextCaller } from '@ci-kit/roundtable'
 import type { Article, EvidenceSource } from './article.ts'
 import type { Line, Stage } from './desk.ts'
+import type { Review } from './review.ts'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
@@ -91,7 +92,9 @@ export async function compose(session: Session, options: Options) {
     angle = draft.title
   }
   else {
-    log('正在收集博客、项目索引和 GitHub 动态')
+    log(topic?.startsWith('https://github.com/')
+      ? '正在读取指定 GitHub 仓库的 README'
+      : '正在收集博客、项目索引和 GitHub 动态')
     const batch = await collect(topic)
     warnings.push(...batch.warnings)
     const list = batch.candidates.map(({ title, summary, blog, repo }, index) => ({
@@ -129,7 +132,7 @@ export async function compose(session: Session, options: Options) {
       excerpt: s.body.slice(0, 1200)
     }))
   })
-  const reviews: Awaited<ReturnType<typeof review>>[] = []
+  const reviews: Review[] = []
   for (const [attempt, phase] of phases.entries()) {
     log(`第 ${attempt + 1} 轮 · ${phase}`)
     const previous = reviews.at(-1)
@@ -145,8 +148,8 @@ export async function compose(session: Session, options: Options) {
         review: previous
       }, articleSchema)
       article = savedArticleSchema.parse(revised)
-      await save(out, `article-round-${attempt + 1}.json`, article)
-      const result = await review(call, article, sourceList.parse(sources), excerpt(article, comments), previous, previous && previousArticle)
+      const { article: reviewed, ...result } = await review(call, article, sourceList.parse(sources), excerpt(article, comments), previous, previous && previousArticle, instruction)
+      article = savedArticleSchema.parse(reviewed)
       reviews.push(result)
     }
     catch (error) {
@@ -166,6 +169,7 @@ export async function compose(session: Session, options: Options) {
         note: `本轮未完成，请人工复核。${reason}`
       })
     }
+    await save(out, `article-round-${attempt + 1}.json`, article)
     await save(out, 'review.json', { warnings, reviews })
     await save(out, 'article.json', article)
     const result = reviews.at(-1)!

@@ -40,8 +40,8 @@ export async function prepareDraft(dir: string) {
     throw new Error('稿件不符合当前写作约束，请用 --revise 重新审核')
   if (last.hash !== reviewedHash(article, sources, extra))
     throw new Error('稿件与审核记录不匹配，请用 --revise 重新审核')
-  if ([...article.title].length > 32 || Buffer.byteLength(sources[0]!.url) > 1024)
-    throw new Error('标题或原文地址超过微信限制')
+  if (Buffer.byteLength(sources[0]!.url) > 1024)
+    throw new Error('原文地址超过微信限制')
 
   const copy = { article, sources, extra }
   const cover = await readFile(join(dir, 'images/cover.png'))

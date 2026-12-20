@@ -37,9 +37,12 @@ pnpm dev doctor ai
 ```sh
 pnpm dev preview --topic flash-debug
 pnpm dev preview --topic https://imba97.com/post/809 --instruction "直接改编原文，保留当时的语气"
+pnpm dev preview --topic https://github.com/hobo-rs/hobo --instruction "Hobo 主要解决 AI 工作台开始开发前的环境部署问题"
 ```
 
 每条命令单独运行一次。省略 `--topic` 由编辑从候选中选择。没有合适的选题时留下选题理由并结束。加上 `--no-roundtable` 可以跳过讨论，仍会运行独立审核。圆桌发言只提供编辑建议，只有通过审核的连续原话才可能作为文末彩蛋。
+
+传入 GitHub 公开仓库的 HTTPS 根链接时，直接读取默认分支 README，无需项目索引或个人动态收录。先尝试 `README.md`，失败后通过 GitHub API 读取仓库的默认说明文件。两处均无法读取时停止，不换选题。选题与写稿使用同一份经过清理的材料，正文来源最多保留前 6500 个字符。用 `--instruction` 补充作者确认的项目定位，编辑和审核都会看到。
 
 打开命令打印的 `out/<本次目录>/preview.html` 即可阅读。通过顶部导航在文章、万事屋和审核之间切换。除 ci-kit 的线上圆桌横幅和延伸阅读链接外，可以离线阅读。输出目录已从 Git 排除。
 

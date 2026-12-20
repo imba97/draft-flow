@@ -18,6 +18,7 @@ export interface Candidate {
   searchHint?: string
   blog?: Source
   repo?: string
+  readme?: Source
   page?: string
 }
 

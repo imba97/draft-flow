@@ -12,6 +12,7 @@ import { assess, phases, reviewSchema } from './review.ts'
 
 const short = (size: number) => z.string().trim().min(1).max(size)
 const sourceId = z.string().regex(/^S\d+$/)
+export const titleLimit = 32
 
 export const figureSchema = z.strictObject({
   kind: z.enum(['flow', 'architecture', 'comparison']).describe('顺序步骤、模块依赖或并列对比'),
@@ -24,14 +25,14 @@ export const figureSchema = z.strictObject({
 })
 
 export const articleSchema = z.strictObject({
-  title: short(40).describe('直说文章主题，工具介绍点明用途，优先沿用清楚的博客原题'),
+  title: short(titleLimit).regex(/^[^：:]+$/, '标题不使用冒号').describe('最多 32 字符，不使用冒号。写清主要场景和省去的麻烦，不能用操作顺序或单项功能代替核心用途'),
   summary: short(120).describe('用一句话交代具体用法或想法，不重复标题或预告文章结构'),
   // 工具参数用同构数组，解析后给渲染器固定长度的元组。
-  cover: z.array(short(12)).length(2).pipe(z.tuple([
+  cover: z.array(short(12).regex(/^[^：:]+$/, '封面标题不使用冒号')).length(2).pipe(z.tuple([
     z.string(),
     z.string()
-  ])).describe('封面两行主标题，连起来能独立理解。只写主题、项目名或用途，不写作者和口号'),
-  coverFeature: short(10).optional().describe('可选的封面小字。从正文原样摘取有来源支持的一项软件特性，建议 4 到 8 字。没有合适的就省略'),
+  ])).describe('封面两行各最多 12 字符，独立表达核心问题或解决后的变化。可搭配项目名，保留关键使用场景，不用次要功能凑数'),
+  coverFeature: short(10).optional().catch(undefined).describe('可选小字。用 4 到 8 字概括有原文依据的客观特性，不要求逐字摘录，无法确认就省略'),
   body: z.string().trim().min(100).max(6000).describe('Markdown 正文。配图时用空行隔开单独一行的 [[figure]]'),
   figure: figureSchema.nullable().describe('正文配图方案，无需配图时为 null'),
   evidence: z.array(z.strictObject({
@@ -46,6 +47,13 @@ export const articleSchema = z.strictObject({
 // 署名由程序统一设置，旧版稿件可以没有 author。
 export const articleAuthor = 'imba久期BOT'
 export const savedArticleSchema = articleSchema.extend({
+  // 保留读取旧稿的能力，修订输出和投递都执行新上限。
+  title: short(40),
+  cover: z.tuple([
+    short(12),
+    short(12)
+  ]),
+  coverFeature: short(10).optional(),
   author: z.literal(articleAuthor).default(articleAuthor)
 })
 
@@ -109,8 +117,8 @@ export function blockingIssues(article: Article, sources: EvidenceSource[], extr
   const cover = [...article.cover, article.coverFeature].join('').replace(/[\s\p{P}]/gu, '')
   if (/记录开发也?记录折腾|imba97devnotes/i.test(cover))
     issues.push('封面删除固定口号和栏目名，只保留本篇主题、用途和特性')
-  if (article.coverFeature && !article.body.includes(article.coverFeature))
-    issues.push('封面小字须摘自正文中的客观特性，没有合适的内容就省略')
+  if ([...article.title].length > titleLimit)
+    issues.push(`文章标题不能超过 ${titleLimit} 个字符，保留主要问题并精简措辞`)
   const slots = article.body.split('[[figure]]').length - 1
   if (slots !== Number(Boolean(article.figure)) || (slots && !/^\[\[figure\]\]$/m.test(article.body)))
     issues.push('图位必须与配图一一对应，单独成行')
@@ -157,7 +165,7 @@ export function reviewedHash(article: Article, sources: EvidenceSource[], extra:
   return createHash('sha256').update(data).digest('hex')
 }
 
-export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article) {
+export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article, instruction?: string) {
   const round = (previous?.round ?? 0) + 1
   const check = (reason: string, severity: '阻断' | '修订', index: number) => ({
     id: previous?.issues.find(i => i.id.startsWith('校验-') && i.reason === reason)?.id ?? `校验-${round}-${severity}-${index + 1}`,
@@ -166,13 +174,17 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
     reason,
     fix: '按照校验提示修正'
   })
+  const main = { ...article }
+  delete main.coverFeature
+  const blockers = blockingIssues(main, sources, extra)
   const checks = [
-    ...Array.from(new Set(blockingIssues(article, sources, extra))).map((reason, i) => check(reason, '阻断', i)),
-    ...Array.from(new Set(wordingIssues(article, extra))).map((reason, i) => check(reason, '修订', i))
+    ...Array.from(new Set(blockers)).map((reason, i) => check(reason, '阻断', i)),
+    ...Array.from(new Set(wordingIssues(main, extra))).map((reason, i) => check(reason, '修订', i))
   ]
   const verdict = await ask(call, rules('review'), {
     round,
     phase: phases[round - 1],
+    instruction,
     sources,
     article,
     extra,
@@ -180,5 +192,23 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
     previous,
     previousArticle
   }, reviewSchema)
-  return assess(verdict, previous, checks, reviewedHash(article, sources, extra), article.changes)
+  const featureOnly = (target: string) => /^(?:coverFeature|封面小字)(?:$|[\s“「：:（(])/i.test(target)
+  const omit = article.coverFeature && (
+    !sources.some(s => s.id === verdict.coverFeatureSource)
+    || verdict.issues.some(i => featureOnly(i.target))
+    || blockingIssues(article, sources, extra).some(reason => !blockers.includes(reason))
+    || wordingIssues(article, extra).some(reason => reason.startsWith('封面小字'))
+  )
+  const reviewed = omit ? main : article
+  if (omit) {
+    verdict.issues = verdict.issues.filter(i => !featureOnly(i.target))
+    verdict.coverFeatureSource = null
+  }
+  const changes = omit
+    ? [...article.changes, '自动省略未通过核实的封面小字']
+    : article.changes
+  return {
+    article: reviewed,
+    ...assess(verdict, previous, checks, reviewedHash(reviewed, sources, extra), changes)
+  }
 }

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { blockingIssues, excerpt, review, reviewedHash, verify } from '../src/editor/article.ts'
+import { articleSchema, blockingIssues, excerpt, review, reviewedHash, savedArticleSchema, verify } from '../src/editor/article.ts'
 import { compose, save } from '../src/editor/compose.ts'
 import { banner } from '../src/editor/desk.ts'
 import { coverSvg, diagram } from '../src/render/graphics.ts'
@@ -49,6 +49,28 @@ const article: Article = {
   changes: []
 }
 
+it('新稿限制文章和封面标题，旧稿可以继续修订，过长的小字自动省略', () => {
+  const old = {
+    ...article,
+    title: '长'.repeat(33)
+  }
+  expect(savedArticleSchema.parse(old).title).toBe(old.title)
+  expect(articleSchema.safeParse(old).success).toBe(false)
+  expect(articleSchema.parse({
+    ...article,
+    title: '长'.repeat(32)
+  }).title).toHaveLength(32)
+  expect(articleSchema.safeParse({ ...article, title: '项目：功能' }).success).toBe(false)
+  expect(articleSchema.safeParse({
+    ...article,
+    cover: ['项目:', '功能']
+  }).success).toBe(false)
+  expect(articleSchema.parse({
+    ...article,
+    coverFeature: '长'.repeat(11)
+  }).coverFeature).toBeUndefined()
+})
+
 it('封面只显示稿件指定的两行标题和可选特性，不附加模板文案', () => {
   const lines: Article['cover'] = ['Offer Hunter', '看 JD 匹配度']
   const texts = (feature?: string) => Array.from(coverSvg(lines, feature).matchAll(/<text [^>]*>([^<]*)<\/text>/g), m => m[1])
@@ -57,11 +79,11 @@ it('封面只显示稿件指定的两行标题和可选特性，不附加模板�
   expect(texts('A&B')).toContain('A&amp;B')
 })
 
-it('封面小字随稿审核，拦截正文外的特性和旧模板标语', () => {
+it('封面小字允许概括，纳入稿件校验并拦截旧模板标语', () => {
   const copy = { ...article, coverFeature: '打开面板' }
   expect(blockingIssues(copy, sources)).toEqual([])
   expect(reviewedHash(copy, sources, [])).not.toBe(reviewedHash(article, sources, []))
-  expect(blockingIssues({ ...article, coverFeature: '自动提交日志' }, sources).join()).toContain('封面小字')
+  expect(blockingIssues({ ...article, coverFeature: '本地启动' }, sources)).toEqual([])
   expect(blockingIssues({
     ...article,
     cover: ['记录开发，', '也记录折腾。']
@@ -443,4 +465,76 @@ it('程序校验的独立阻断项不会互相合并或被模型放行', async (
   expect(result.pass).toBe(false)
   expect(result.issues.length).toBeGreaterThan(1)
   expect(result.issues.every(i => i.severity === '阻断')).toBe(true)
+})
+
+it('审核接受有来源的概括，自动省略未核实的小字，哈希与最终稿一致', async () => {
+  for (const source of ['S1', 'S9', null]) {
+    const result = await review(async ({ prompt }) => {
+      expect(JSON.parse(prompt).instruction).toBe('作者给的定位')
+      return {
+        value: '',
+        provider: 'mock',
+        model: 'test',
+        structured: {
+          issues: source === null
+            ? [
+                { ...finding, target: 'coverFeature：“隧道传输”' }
+              ]
+            : [],
+          resolved: [],
+          coreGap: '无',
+          coverFeatureSource: source,
+          note: '核对原文'
+        }
+      }
+    }, { ...article, coverFeature: '通过隧道传日志' }, sources, [], undefined, undefined, '作者给的定位')
+    expect(result.article.coverFeature).toBe(source === 'S1'
+      ? '通过隧道传日志'
+      : undefined)
+    expect(result.coreGap).toBeNull()
+    expect(result.pass).toBe(true)
+    expect(result.hash).toBe(reviewedHash(result.article, sources, []))
+  }
+})
+
+it('标题提前校验长度，模型和程序重复报告时保留一项', async () => {
+  const copy = {
+    ...article,
+    title: '长'.repeat(33)
+  }
+  expect(blockingIssues({
+    ...copy,
+    title: '长'.repeat(32)
+  }, sources)).toEqual([])
+  const result = await review(async ({ prompt }) => {
+    const [check] = JSON.parse(prompt).checks
+    return {
+      value: '',
+      provider: 'mock',
+      model: 'test',
+      structured: {
+        issues: [
+          {
+            ...finding,
+            id: check.id,
+            target: '标题',
+            reason: '超出标题长度'
+          },
+          {
+            ...finding,
+            id: '标题过长',
+            target: '标题',
+            reason: check.reason
+          }
+        ],
+        resolved: [],
+        coreGap: 'null',
+        note: '需要缩短'
+      }
+    }
+  }, copy, sources, [])
+  expect(result.issues).toHaveLength(1)
+  expect(result.issues[0]?.reason).toContain('32')
+  expect(result.pass).toBe(false)
+  expect(result.coreGap).toBeNull()
 })

@@ -1,4 +1,5 @@
 import type { Candidate, Source } from './sources.ts'
+import { Buffer } from 'node:buffer'
 import { blogEntries, githubEntries, plainText, projectEntries, shortlist } from './sources.ts'
 
 export function redact(text: string) {
@@ -22,8 +23,45 @@ async function download(url: string) {
   return body
 }
 
+// 指定仓库时不依赖个人动态或项目索引。只从固定的 GitHub 主机读取公开 README。
+async function directRepo(topic: string): Promise<Candidate> {
+  const match = topic.match(/^https:\/\/github\.com\/([\w-]+)\/([\w.-]+)\/?(?:[?#].*)?$/i)
+  const name = match?.[2]?.replace(/\.git$/i, '')
+  if (!name || /^\.+$/.test(name))
+    throw new Error('请提供 GitHub 仓库根链接，例如 https://github.com/owner/repo')
+  const fullName = `${match![1]}/${name}`
+  const repo = `https://github.com/${fullName}`
+  const markdown = await download(`https://raw.githubusercontent.com/${fullName}/HEAD/README.md`)
+    .catch(async () => {
+      const data = JSON.parse(await download(`https://api.github.com/repos/${fullName}/readme`))
+      if (data.encoding === 'base64' && typeof data.content === 'string')
+        return Buffer.from(data.content, 'base64').toString('utf8')
+      return ''
+    })
+    .catch(() => '')
+  const body = redact(markdown).slice(0, 6500)
+  if (!body)
+    throw new Error(`无法读取 ${repo} 的公开 README，请检查仓库地址和网络`)
+  const summary = body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 260)
+  return {
+    id: name,
+    title: fullName,
+    summary,
+    repo,
+    readme: { title: `${fullName} README`, url: repo, body }
+  }
+}
+
 export async function collect(topic?: string) {
   const warnings: string[] = []
+  if (topic && /^https?:\/\/(?:www\.)?github\.com\b/i.test(topic.trim())) {
+    const candidate = await directRepo(topic.trim())
+    return {
+      candidates: [candidate],
+      warnings,
+      counts: { blogs: 0, projects: 0, repos: 1 }
+    }
+  }
   async function read(url: string, parse: (content: string) => Candidate[]) {
     try {
       const entries = parse(await download(url))
@@ -78,7 +116,10 @@ export async function expand(candidate: Candidate, warnings: string[]) {
   const sources: Source[] = []
   if (candidate.blog)
     sources.push(candidate.blog)
-  if (candidate.repo) {
+  if (candidate.readme) {
+    sources.push(candidate.readme)
+  }
+  else if (candidate.repo) {
     const repo = candidate.repo.slice('https://github.com/'.length)
     const url = `https://raw.githubusercontent.com/${repo}/HEAD/README.md`
     const readme = await download(url).catch(() => '')

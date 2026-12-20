@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { expand, redact } from '../src/collect/online.ts'
+import { Buffer } from 'node:buffer'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { collect, expand, redact } from '../src/collect/online.ts'
 import { blogEntries, githubEntries, projectEntries, shortlist } from '../src/collect/sources.ts'
 
 const xml = `<rss><channel><item>
@@ -72,5 +73,50 @@ describe('在线素材整理', () => {
 
   it('指定不存在的项目时不偷换选题', () => {
     expect(shortlist(blogEntries(xml), [], 'unrelated')).toEqual([])
+  })
+})
+
+describe('指定公开 GitHub 仓库', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('组织仓库直接读取一次 README，选题和写稿使用同一份清理后的原文', async () => {
+    const fetch = vi.fn(async () => new Response('# 示例\nAPI_KEY=example\n正文说明'))
+    vi.stubGlobal('fetch', fetch)
+    const batch = await collect('https://github.com/org/example.git/#readme')
+    expect(batch.candidates).toHaveLength(1)
+    const candidate = batch.candidates[0]!
+    expect(candidate.summary).toBe('# 示例 正文说明')
+    const [source] = await expand(candidate, [])
+    expect(source?.url).toBe('https://github.com/org/example')
+    expect(source?.body).toBe('# 示例\n\n正文说明')
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('https://raw.githubusercontent.com/org/example/HEAD/README.md', expect.objectContaining({ redirect: 'error' }))
+  })
+
+  it('默认文件不可用时读取 GitHub API 返回的 README', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('', { status: 404 }))
+      .mockResolvedValueOnce(Response.json({
+        encoding: 'base64',
+        content: Buffer.from('公开说明').toString('base64')
+      }))
+    vi.stubGlobal('fetch', fetch)
+    const batch = await collect('https://github.com/hobo-rs/hobo')
+    expect(fetch.mock.calls[1]?.[0]).toBe('https://api.github.com/repos/hobo-rs/hobo/readme')
+    expect(batch.candidates[0]?.summary).toBe('公开说明')
+  })
+
+  it('拒绝非仓库根路径，读取失败时不换题', async () => {
+    const fetch = vi.fn(async () => new Response('', { status: 404 }))
+    vi.stubGlobal('fetch', fetch)
+    for (const path of [
+      'org/..',
+      'org/example/blob/main/README.md',
+      'org/example%2fpath',
+      'org'
+    ])
+      await expect(collect(`https://github.com/${path}`)).rejects.toThrow(/仓库根链接/)
+    expect(fetch).not.toHaveBeenCalled()
+    await expect(collect('https://github.com/owner/private')).rejects.toThrow(/公开 README/)
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })

@@ -75,6 +75,7 @@ it('写稿工具约束封面、图、证据和可选彩蛋', async () => {
     return reply({ title: '缺正文' })
   }, rules('write'), {}, articleSchema)
   await expect(request).rejects.toThrow(/body/)
+  expect(sent?.properties.title).toMatchObject({ maxLength: 32 })
   expect(sent?.properties.cover).toMatchObject({
     type: 'array',
     minItems: 2,
@@ -92,6 +93,27 @@ it('写稿工具约束封面、图、证据和可选彩蛋', async () => {
   })
   expect(sent?.required).not.toContain('aside')
   expect(sent?.properties.aside?.items?.type).toBe('integer')
+})
+
+it('审核中的可空字段转换为 ci-kit 支持的 anyOf', async () => {
+  const report = await ask(async ({ schema }) => {
+    for (const key of ['coreGap', 'coverFeatureSource']) {
+      expect(schema?.properties[key]?.type).toBeUndefined()
+      expect(schema?.properties[key]?.anyOf).toMatchObject([
+        { type: 'string' },
+        { type: 'null' }
+      ])
+    }
+    return reply({
+      issues: [],
+      resolved: [],
+      coreGap: '无',
+      coverFeatureSource: 'S1',
+      note: '已核对'
+    })
+  }, rules('review'), {}, reviewSchema)
+  expect(report.coreGap).toBeNull()
+  expect(report.coverFeatureSource).toBe('S1')
 })
 
 it('审核工具拒绝未知属性，普通调用失败不重试', async () => {
