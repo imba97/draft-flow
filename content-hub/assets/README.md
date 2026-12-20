@@ -1,6 +1,6 @@
 # 视觉素材库
 
-封面和装饰各自从 `01` 开始编号，文件名使用两位序号和小写英文短横线名称。编号只决定展示顺序，选图按文章内容决定。正文插画只记录画风，按场景生成。成品图遵循[图片存放规则](../design/graphics.md#图片存放与复用)。
+封面和装饰按内容或用途命名，使用小写英文和短横线，例如 `dot-wave.png` 和 `code-divider.svg`。文件名和展示名称都不加序号，调整展示顺序时只需移动表格行。正文插画只记录画风，按场景生成。成品图遵循[图片存放规则](../design/graphics.md#图片存放与复用)。
 
 ## 封面
 
@@ -8,11 +8,10 @@
 
 | 底图 | 适用场景与排版 |
 | --- | --- |
-| ![01 深蓝终端](covers/01-terminal.svg) | **01 深蓝终端**　命令行工具、调试和报错排查。左侧两行标题用白色和黄绿色，保留右侧终端窗口 |
-| ![02 暗夜点阵](covers/02-dot-wave.png) | **02 暗夜点阵**　开发工具、数据流。黄绿色项目名，白色标题 |
-| ![03 蓝调拼贴](covers/03-paper-collage.png) | **03 蓝调拼贴**　软件介绍、使用笔记。钴蓝项目名，墨色标题 |
-| ![04 几何丝印](covers/04-geometric-print.png) | **04 几何丝印**　新项目、功能亮点。深色粗体，避免文字压住右边色块 |
-| ![05 像素黄昏](covers/05-pixel-sunset.png) | **05 像素黄昏**　个人记录、开发故事。浅黄项目名，白色标题。文字组中心上移到画面高度约 44% 处，避开底部晚霞 |
+| ![深蓝终端](covers/terminal.svg) | **深蓝终端**　命令行工具、调试和报错排查。左侧两行标题用白色和黄绿色，保留右侧终端窗口 |
+| ![暗夜点阵](covers/dot-wave.png) | **暗夜点阵**　开发工具、数据流。黄绿色项目名，白色标题 |
+| ![蓝调拼贴](covers/paper-collage.png) | **蓝调拼贴**　软件介绍、使用笔记。钴蓝项目名，墨色标题 |
+| ![像素黄昏](covers/pixel-sunset.png) | **像素黄昏**　个人记录、开发故事。浅黄项目名，白色标题。文字组中心上移到画面高度约 44% 处，避开底部晚霞 |
 
 试排时将底图等比居中裁切到 1200 × 510，保留右侧主图。项目名、标题和可选的软件 Logo 放在画面宽度约 6% 至 57% 的范围内，Logo 在项目名前。长标题先精简，手机缩略图上仍需看清主题。
 
@@ -22,8 +21,8 @@
 
 | 画风 | 适合的内容 | 生成时描述 |
 | --- | --- | --- |
-| 01 扁平矢量风 | 软件功能、具体使用场景 | 暖米色底，钴蓝大色块，橙红与薄荷绿点缀。用明快的几何轮廓和夸张透视表现主体关系，减少细节 |
-| 02 手绘涂鸦 | 遇到的麻烦、踩坑、轻松吐槽 | 大面积白底，略有抖动的黑色手绘线条。用橙色突出最麻烦的对象，加少量漫画强调线。比如把理不清的数据线画成一大团 |
+| 扁平矢量风 | 软件功能、具体使用场景 | 暖米色底，钴蓝大色块，橙红与薄荷绿点缀。用明快的几何轮廓和夸张透视表现主体关系，减少细节 |
+| 手绘涂鸦 | 遇到的麻烦、踩坑、轻松吐槽 | 大面积白底，略有抖动的黑色手绘线条。用橙色突出最麻烦的对象，加少量漫画强调线。比如把理不清的数据线画成一大团 |
 
 插画只表现情境。需要读者照着操作时，使用真实截图、可复制的命令或经核实的技术图。
 
@@ -33,7 +32,7 @@
 
 | 用途 | 可用素材 |
 | --- | --- |
-| 章节分隔 | [01 代码分隔线](decorations/01-code-divider.svg) · [02 波形分隔线](decorations/02-wave-divider.svg) |
-| 小标题与引文 | [03 终端提示符](decorations/03-terminal-prompt.svg) · [04 引文起笔](decorations/04-quote-mark.svg) |
-| 强调与标记 | [05 双笔下划线](decorations/05-double-underline.svg) · [06 手绘重点圈](decorations/06-hand-drawn-circle.svg) · [07 回转箭头](decorations/07-curved-arrow.svg) · [08 漫画强调线](decorations/08-emphasis-rays.svg) |
-| 文末收尾 | [09 像素结束符](decorations/09-pixel-eof.svg) · [10 告辞小纸飞机](decorations/10-paper-plane.svg) |
+| 章节分隔 | [代码分隔线](decorations/code-divider.svg) · [波形分隔线](decorations/wave-divider.svg) |
+| 小标题与引文 | [终端提示符](decorations/terminal-prompt.svg) · [引文起笔](decorations/quote-mark.svg) |
+| 强调与标记 | [双笔下划线](decorations/double-underline.svg) · [手绘重点圈](decorations/hand-drawn-circle.svg) · [回转箭头](decorations/curved-arrow.svg) · [漫画强调线](decorations/emphasis-rays.svg) |
+| 文末收尾 | [像素结束符](decorations/pixel-eof.svg) · [告辞小纸飞机](decorations/paper-plane.svg) |

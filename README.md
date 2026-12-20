@@ -47,7 +47,7 @@ pnpm dev preview --topic https://imba97.com/post/809 --instruction "直接改编
 | --- | --- |
 | `article.md`、`article.json` | 正文和用于继续修订的结构化稿件 |
 | `roundtable/index.md` | 本次讨论合辑，两个场次还各有 Markdown 和原始记录 |
-| `images/`、`images.json` | 封面和必要的正文图，保留 SVG、PNG、绘图方式与尺寸 |
+| `images/`、`images.json` | 封面和必要的正文图，保留 SVG、PNG、底图文件名、绘图方式与尺寸 |
 | `sources.json`、`draft.json` | 本次取用的原文节选、编辑修订前的稿件 |
 | `article-round-1.json` 等 | 每轮提交审核的稿件，按实际轮数保存 |
 | `review.json` | 每轮问题编号、级别、依据、改法、解决记录、核心素材缺口和通过结果 |
