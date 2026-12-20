@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="510" font-family="Noto Sans CJK SC">
+    <defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" fill="#475465"/></pattern></defs>
+    <rect width="1200" height="510" fill="#101e30"/>
+    <rect x="700" width="500" height="510" fill="url(#dots)"/>
+    <g transform="rotate(-7 968 255)">
+      <rect x="778" y="65" width="370" height="371" rx="20" fill="#1a3045" stroke="#647789" stroke-width="2"/>
+      <path d="M780 114H1147" stroke="#526777" stroke-width="2"/>
+      <circle cx="811" cy="90" r="6" fill="#fe896b"/><circle cx="832" cy="90" r="6" fill="#f8ca6a"/>
+      <circle cx="853" cy="90" r="6" fill="#c8ff70"/>
+      <circle cx="820" cy="140" r="5" fill="#536577"/>
+      <rect x="840" y="135" width="100" height="10" rx="5" fill="#536577"/>,<circle cx="820" cy="170" r="5" fill="#536577"/>
+      <rect x="840" y="165" width="170" height="10" rx="5" fill="#536577"/>,<circle cx="820" cy="200" r="5" fill="#536577"/>
+      <rect x="840" y="195" width="132" height="10" rx="5" fill="#536577"/>,<circle cx="820" cy="230" r="5" fill="#536577"/>
+      <rect x="840" y="225" width="220" height="10" rx="5" fill="#536577"/>,<circle cx="820" cy="260" r="5" fill="#c8ff70"/>
+      <rect x="840" y="255" width="256" height="10" rx="5" fill="#c8ff70"/>,<circle cx="820" cy="290" r="5" fill="#536577"/>
+      <rect x="840" y="285" width="202" height="10" rx="5" fill="#536577"/>,<circle cx="820" cy="320" r="5" fill="#536577"/>
+      <rect x="840" y="315" width="170" height="10" rx="5" fill="#536577"/>,<circle cx="820" cy="350" r="5" fill="#536577"/>
+      <rect x="840" y="345" width="235" height="10" rx="5" fill="#536577"/>,<circle cx="820" cy="380" r="5" fill="#536577"/>
+      <rect x="840" y="375" width="75" height="10" rx="5" fill="#536577"/>
+    </g></svg>

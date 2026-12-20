@@ -10,6 +10,7 @@
 | --- | --- |
 | 作者的语气、篇幅、标题、配图及审稿偏好 | [写作访谈整理](writing/author-preferences.md) |
 | 如何从作者的博客和修改意见中学习，区分单篇要求和长期偏好 | [写作偏好如何更新](writing/style-learning.md) |
+| 封面底图、正文插画风格与透明装饰 | [视觉素材库](assets/README.md) |
 | 当前选题、写稿和审核共同遵守的规则 | [写作规则](writing/rules.md) |
 | 如何从原文取舍细节、修正时间和因果关系 | [原文与改稿示例](writing/examples.md) |
 | 如何从同一批素材里找出不同的切入点 | [八种选题模板](topics/README.md) |
