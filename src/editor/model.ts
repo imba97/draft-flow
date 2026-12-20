@@ -74,7 +74,7 @@ export async function ask<T extends z.ZodObject>(call: TextCaller, system: strin
         return result.data
       const validation = result.error.issues.slice(0, 6).map(({ path, code, message }) => ({ path, code, message }))
       prompt = JSON.stringify({ input, validation })
-      const fields = result.error.issues.map(i => i.path.join('.')).filter(Boolean).slice(0, 6)
+      const fields = validation.filter(i => i.path.length).map(i => `${i.path.join('.')} ${i.code}`)
       problem = fields.length
         ? `工具参数不符合约束（${fields.join('、')}）`
         : '未收到有效的结构化工具调用'

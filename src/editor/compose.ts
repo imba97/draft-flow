@@ -8,6 +8,7 @@ import { collect, expand } from '../collect/online.ts'
 import { articleSchema, excerpt, review, rules, savedArticleSchema } from './article.ts'
 import { discuss } from './desk.ts'
 import { ask } from './model.ts'
+import { phases } from './review.ts'
 
 export interface Options {
   topic?: string
@@ -129,8 +130,10 @@ export async function compose(session: Session, options: Options) {
     }))
   })
   const reviews: Awaited<ReturnType<typeof review>>[] = []
-  for (let attempt = 0; attempt < 2; attempt++) {
-    log(attempt ? '根据审核意见再修订一次' : '编辑修订，独立审核事实、标题和正文')
+  for (const [attempt, phase] of phases.entries()) {
+    log(`第 ${attempt + 1} 轮 · ${phase}`)
+    const previous = reviews.at(-1)
+    const previousArticle = article
     let interrupted = false
     try {
       const revised = await ask(call, rules('write'), {
@@ -139,10 +142,11 @@ export async function compose(session: Session, options: Options) {
         instruction,
         previous: article,
         comments,
-        review: reviews.at(-1)
+        review: previous
       }, articleSchema)
       article = savedArticleSchema.parse(revised)
-      const result = await review(call, article, sourceList.parse(sources), excerpt(article, comments))
+      await save(out, `article-round-${attempt + 1}.json`, article)
+      const result = await review(call, article, sourceList.parse(sources), excerpt(article, comments), previous, previous && previousArticle)
       reviews.push(result)
     }
     catch (error) {
@@ -154,16 +158,25 @@ export async function compose(session: Session, options: Options) {
       reviews.push({
         hash: '',
         pass: false,
-        issues: [reason],
-        note: '本轮未完成，请人工复核'
+        round: attempt + 1,
+        changes: article.changes,
+        issues: [],
+        resolved: [],
+        coreGap: null,
+        note: `本轮未完成，请人工复核。${reason}`
       })
     }
     await save(out, 'review.json', { warnings, reviews })
     await save(out, 'article.json', article)
     const result = reviews.at(-1)!
-    if (interrupted || result.pass)
+    if (interrupted)
       break
-    log(`本轮审核需处理 ${result.issues.length} 项问题`)
+    const counts = ['阻断', '修订', '建议'].map(level => `${level} ${result.issues.filter(i => i.severity === level).length}`)
+    log(result.coreGap
+      ? '核心素材不足，提前结束'
+      : counts.join('，'))
+    if (result.pass || result.coreGap)
+      break
   }
   return {
     article,

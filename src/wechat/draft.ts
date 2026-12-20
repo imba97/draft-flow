@@ -6,8 +6,9 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { plainText } from '../collect/sources.ts'
-import { excerpt, reviewedHash, savedArticleSchema, verify } from '../editor/article.ts'
+import { blockingIssues, excerpt, reviewedHash, savedArticleSchema, verify } from '../editor/article.ts'
 import { sourceList } from '../editor/compose.ts'
+import { approved } from '../editor/review.ts'
 import { wechat } from './api.ts'
 import { renderContent } from './content.ts'
 import { withTunnel } from './tunnel.ts'
@@ -25,14 +26,17 @@ export async function prepareDraft(dir: string) {
   const article = savedArticleSchema.parse(await json('article.json'))
   const sources = sourceList.parse(await json('sources.json'))
   const report = await json('review.json')
-  const last = report.reviews.at(-1)
-  if (last?.pass !== true || last.issues?.length !== 0)
+  if (!approved(report.reviews))
     throw new Error('稿件未通过审核，无法投递')
+  const last = report.reviews.at(-1)
   const comments = article.aside
     ? meetings.parse(await json('roundtable/sessions.json')).find(m => m.stage === 'article')?.lines
     : []
   const extra = excerpt(article, comments ?? [])
-  if (verify(article, sources, extra).length)
+  const check = last.round === undefined
+    ? verify
+    : blockingIssues
+  if (check(article, sources, extra).length)
     throw new Error('稿件不符合当前写作约束，请用 --revise 重新审核')
   if (last.hash !== reviewedHash(article, sources, extra))
     throw new Error('稿件与审核记录不匹配，请用 --revise 重新审核')

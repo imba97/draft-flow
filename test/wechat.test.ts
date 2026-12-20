@@ -143,3 +143,33 @@ it('回读时发现正文不一致，保留已创建标记', async () => {
   await expect(createDraft(api, await prepareDraft(dir), dir)).rejects.toThrow('回读')
   expect(await readFile(join(dir, 'wechat.json'), 'utf8')).toContain('created')
 })
+
+it('投递兼容有建议的通过稿，未满三轮不能放过修订项，阻断项始终拒绝', async () => {
+  async function check(round: number, severity: string) {
+    const issues = [
+      {
+        number: 'R1-1',
+        id: '图示范围',
+        target: '图题',
+        reason: '说明范围',
+        fix: '限定本机',
+        severity
+      }
+    ]
+    await save(dir, 'review.json', {
+      reviews: Array.from({ length: round }, (_, i) => ({
+        round: i + 1,
+        pass: i === round - 1,
+        hash,
+        coreGap: null,
+        issues
+      }))
+    })
+    return prepareDraft(dir)
+  }
+  await expect(check(1, '建议')).resolves.toBeDefined()
+  await expect(check(2, '修订')).rejects.toThrow('未通过审核')
+  await expect(check(3, '修订')).resolves.toBeDefined()
+  await expect(check(3, '阻断')).rejects.toThrow('未通过审核')
+  await expect(check(3, '未知等级')).rejects.toThrow('未通过审核')
+})

@@ -1,12 +1,14 @@
 import type { TextCaller } from '@ci-kit/roundtable'
 import type { Source } from '../collect/sources.ts'
 import type { Line } from './desk.ts'
+import type { Review } from './review.ts'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import MarkdownIt from 'markdown-it'
 import { z } from 'zod'
 import { authorDate, staleTimeIssues } from '../dates.ts'
 import { ask } from './model.ts'
+import { assess, phases, reviewSchema } from './review.ts'
 
 const short = (size: number) => z.string().trim().min(1).max(size)
 const sourceId = z.string().regex(/^S\d+$/)
@@ -28,13 +30,14 @@ export const articleSchema = z.strictObject({
   cover: z.array(short(12)).length(2).pipe(z.tuple([
     z.string(),
     z.string()
-  ])).describe('封面上下两行文字，连起来能独立理解'),
+  ])).describe('封面两行主标题，连起来能独立理解。只写主题、项目名或用途，不写作者和口号'),
+  coverFeature: short(10).optional().describe('可选的封面小字。从正文原样摘取有来源支持的一项软件特性，建议 4 到 8 字。没有合适的就省略'),
   body: z.string().trim().min(100).max(6000).describe('Markdown 正文。配图时用空行隔开单独一行的 [[figure]]'),
   figure: figureSchema.nullable().describe('正文配图方案，无需配图时为 null'),
   evidence: z.array(z.strictObject({
     claim: short(180).describe('文中的具体论断'),
     source: sourceId.describe('来源编号，如 S1'),
-    quote: short(120).min(6).describe('从对应来源逐字复制的连续原文，不能翻译或省略')
+    quote: short(120).min(6).describe('逐字复制对应来源中连续的 6 到 120 个字符，建议选取 15 到 60 字符的短语。英文也按字符计数，不翻译、不拼接、不加省略号')
   })).min(2).max(12).describe('覆盖关键论断、命令和图中关系的证据'),
   aside: z.array(z.number().int().nonnegative()).min(2).max(3).optional().describe('可选彩蛋，使用本次 comments 中从零开始的连续发言序号，没有彩蛋就省略'),
   changes: z.array(short(240)).default([]).describe('修订时记录具体改动，初稿留空')
@@ -44,15 +47,6 @@ export const articleSchema = z.strictObject({
 export const articleAuthor = 'imba久期BOT'
 export const savedArticleSchema = articleSchema.extend({
   author: z.literal(articleAuthor).default(articleAuthor)
-})
-
-const issuesList = z.array(z.string().trim().min(1))
-export const reviewSchema = z.strictObject({
-  pass: z.boolean().describe('事实、标题和正文均无问题时通过'),
-  issues: issuesList.describe('事实问题，指出原句、材料依据及改法，无问题时留空'),
-  titleIssues: issuesList.describe('标题、封面和摘要中违反写作约束的原句、原因和改法，无问题时留空'),
-  bodyIssues: issuesList.describe('正文、小标题、图文和彩蛋中违反写作约束的原句、原因和改法，无问题时留空'),
-  note: z.string().trim().min(1).describe('最关键的核对依据和结论')
 })
 
 export type Article = z.infer<typeof articleSchema>
@@ -85,6 +79,8 @@ function wordingIssues(article: Article, extra: Line[]) {
   }
   check('标题', article.title)
   check('封面', article.cover.join(''))
+  if (article.coverFeature)
+    check('封面小字', article.coverFeature)
   check('摘要', article.summary)
   check('正文', article.body)
   if (article.figure) {
@@ -99,23 +95,28 @@ function wordingIssues(article: Article, extra: Line[]) {
   return issues
 }
 
-export function verify(article: Article, sources: EvidenceSource[], extra: Line[] = []) {
+export function blockingIssues(article: Article, sources: EvidenceSource[], extra: Line[] = []) {
   const copy = [
     article.title,
     article.summary,
     ...article.cover,
+    article.coverFeature,
     article.body,
     article.figure?.title,
     ...(article.figure?.steps.flatMap(s => [s.label, s.detail]) ?? [])
   ].join('\n')
   const issues = staleTimeIssues(copy, sources, authorDate(new Date()))
-  issues.push(...wordingIssues(article, extra))
+  const cover = [...article.cover, article.coverFeature].join('').replace(/[\s\p{P}]/gu, '')
+  if (/记录开发也?记录折腾|imba97devnotes/i.test(cover))
+    issues.push('封面删除固定口号和栏目名，只保留本篇主题、用途和特性')
+  if (article.coverFeature && !article.body.includes(article.coverFeature))
+    issues.push('封面小字须摘自正文中的客观特性，没有合适的内容就省略')
   const slots = article.body.split('[[figure]]').length - 1
   if (slots !== Number(Boolean(article.figure)) || (slots && !/^\[\[figure\]\]$/m.test(article.body)))
     issues.push('图位必须与配图一一对应，单独成行')
   if (hasForbiddenMarkup(article.body))
     issues.push('删除外部图片、HTML 或重复的一级标题')
-  if (/AKLT[A-Z0-9]{12,}|BEGIN [A-Z ]*PRIVATE KEY|sk-[\w-]{20,}|Bearer\s+[\w.-]{15,}/i.test(JSON.stringify(article)))
+  if (/AKLT[A-Z0-9]{12,}|BEGIN [A-Z ]*PRIVATE KEY|sk-[\w-]{20,}|Bearer\s+[\w.-]{15,}/i.test(JSON.stringify([article, extra])))
     issues.push('移除可能的凭据')
 
   const ids = new Map(sources.map(s => [s.id, s.body]))
@@ -128,6 +129,13 @@ export function verify(article: Article, sources: EvidenceSource[], extra: Line[
       issues.push(`${e.source} 中找不到逐字引文「${e.quote}」，重新选取原文连续短句`)
   }
   return issues
+}
+
+export function verify(article: Article, sources: EvidenceSource[], extra: Line[] = []) {
+  return [
+    ...blockingIssues(article, sources, extra),
+    ...wordingIssues(article, extra)
+  ]
 }
 
 export function excerpt(article: Article, comments: Line[]) {
@@ -149,18 +157,28 @@ export function reviewedHash(article: Article, sources: EvidenceSource[], extra:
   return createHash('sha256').update(data).digest('hex')
 }
 
-export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[]) {
-  const issues = verify(article, sources, extra)
-  const verdict = await ask(call, rules('review'), { sources, article, extra }, reviewSchema)
-  issues.push(
-    ...verdict.issues,
-    ...verdict.titleIssues.map(issue => `标题与摘要 · ${issue}`),
-    ...verdict.bodyIssues.map(issue => `正文与配图 · ${issue}`)
-  )
-  return {
-    hash: reviewedHash(article, sources, extra),
-    pass: verdict.pass && issues.length === 0,
-    issues,
-    note: verdict.note
-  }
+export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article) {
+  const round = (previous?.round ?? 0) + 1
+  const check = (reason: string, severity: '阻断' | '修订', index: number) => ({
+    id: previous?.issues.find(i => i.id.startsWith('校验-') && i.reason === reason)?.id ?? `校验-${round}-${severity}-${index + 1}`,
+    severity,
+    target: '程序校验',
+    reason,
+    fix: '按照校验提示修正'
+  })
+  const checks = [
+    ...Array.from(new Set(blockingIssues(article, sources, extra))).map((reason, i) => check(reason, '阻断', i)),
+    ...Array.from(new Set(wordingIssues(article, extra))).map((reason, i) => check(reason, '修订', i))
+  ]
+  const verdict = await ask(call, rules('review'), {
+    round,
+    phase: phases[round - 1],
+    sources,
+    article,
+    extra,
+    checks,
+    previous,
+    previousArticle
+  }, reviewSchema)
+  return assess(verdict, previous, checks, reviewedHash(article, sources, extra), article.changes)
 }

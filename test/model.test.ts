@@ -1,8 +1,9 @@
 import type { JsonSchema } from '@ci-kit/ai'
 import { expect, it } from 'vitest'
-import { articleSchema, reviewSchema, rules } from '../src/editor/article.ts'
+import { articleSchema, rules } from '../src/editor/article.ts'
 import { selectionSchema } from '../src/editor/compose.ts'
 import { ask } from '../src/editor/model.ts'
+import { reviewSchema } from '../src/editor/review.ts'
 
 const decision = { index: 0, angle: '工具的来由', reason: '有原文' }
 
@@ -81,17 +82,23 @@ it('写稿工具约束封面、图、证据和可选彩蛋', async () => {
     items: { type: 'string', maxLength: 12 }
   })
   expect(sent?.properties.figure?.anyOf).toContainEqual({ type: 'null' })
+  expect(sent?.properties.coverFeature).toMatchObject({ type: 'string', maxLength: 10 })
+  expect(sent?.required).not.toContain('coverFeature')
   expect(sent?.properties.evidence?.items?.required).toEqual(['claim', 'source', 'quote'])
+  expect(sent?.properties.evidence?.items?.properties?.quote).toMatchObject({
+    minLength: 6,
+    maxLength: 120,
+    description: expect.stringContaining('6 到 120')
+  })
   expect(sent?.required).not.toContain('aside')
   expect(sent?.properties.aside?.items?.type).toBe('integer')
 })
 
 it('审核工具拒绝未知属性，普通调用失败不重试', async () => {
   const request = ask(async () => reply({
-    pass: true,
     issues: [],
-    titleIssues: [],
-    bodyIssues: [],
+    resolved: [],
+    coreGap: null,
     note: '有来源',
     extra: true
   }), rules('review'), {}, reviewSchema)

@@ -48,9 +48,11 @@ pnpm dev preview --topic https://imba97.com/post/809 --instruction "直接改编
 | `article.md`、`article.json` | 正文和用于继续修订的结构化稿件 |
 | `roundtable/index.md` | 本次讨论合辑，两个场次还各有 Markdown 和原始记录 |
 | `images/`、`images.json` | 封面和必要的正文图，保留 SVG、PNG、绘图方式与尺寸 |
-| `sources.json`、`draft.json`、`review.json` | 本次取用的原文节选、修订前的稿件、审核意见和来源缺口 |
+| `sources.json`、`draft.json` | 本次取用的原文节选、编辑修订前的稿件 |
+| `article-round-1.json` 等 | 每轮提交审核的稿件，按实际轮数保存 |
+| `review.json` | 每轮问题编号、级别、依据、改法、解决记录、核心素材缺口和通过结果 |
 
-程序检查逐字引文、图位、来源和禁用措辞。模型对照原文分别审核事实、标题和正文，检查工具用途是否清楚、举例是否自然、结尾是否多余。任一项未通过就再修一次，仍有问题就标记预览并以非零状态退出。模型审核无法代替作者核对，尤其要留意第一人称经历与代码示例。
+编辑和审核最多进行三轮，依次为全面审核、修订复核、最终核对。只有建议时直接通过。前两轮存在阻断或修订项时，编辑根据报告改稿。第三轮只要没有阻断项即可通过，未采纳的意见仍可在预览中查看。核心素材不足或审核中断会提前停止。未通过时本地预览保留，命令以非零状态退出。详见[问题分级和停止条件](content-hub/review/checklist.md#退回修订与停止条件)。
 
 ### 修订本地稿件
 
@@ -60,7 +62,7 @@ pnpm dev preview --topic https://imba97.com/post/809 --instruction "直接改编
 pnpm dev preview --revise out/原目录名 --instruction "精简开头，保留上报示例和图"
 ```
 
-[写作约束](content-hub/writing/rules.md)由编辑和审核共用。[各阶段提示词](content-hub/prompts)与[万事屋配置](content-hub/roundtable/desk)可分别调整。当前用程序绘制封面、线性流程、单向模块依赖和并列比较图。Windows 使用微软雅黑，macOS 使用苹方，Linux 请安装 Noto Sans CJK SC。Seedream 仍在规划中。
+[写作约束](content-hub/writing/rules.md)由编辑和审核共用。[各阶段提示词](content-hub/prompts)与[万事屋配置](content-hub/roundtable/desk)可分别调整。当前用程序绘制封面和正文技术图。流程图、单向架构图、并列对比图各有[四套模板](content-hub/design/graphics.md#正文图模板)，程序自动选版、生成 SVG 并导出 PNG。Windows 使用微软雅黑，macOS 使用苹方，Linux 请安装 Noto Sans CJK SC。Seedream 仍在规划中。
 
 ### 存入微信公众号草稿箱
 
@@ -78,7 +80,7 @@ pnpm dev deliver out/本次目录名
 
 按[任务频率](content-hub/design/operations.md#任务频率)每小时检查灵感 Issue，每天采集素材和挖掘选题，每周整理一次选题池、安排两次自动创作。没有新内容且没有待完成的创作任务时跳过 AI 调用，数据变化后再生成索引和首页。
 
-计划按[问题类型修订](content-hub/review/checklist.md#退回修订与停止条件)，含首审最多三轮。核心素材不足时提前结束。新稿未通过审核就丢弃失败稿，将原因和修改建议记入关联选题，等有相关新素材再[重新评选](content-hub/design/topic-pool.md#审核失败后再选)。GitHub 不保留生成的文章，包括初稿、修订稿、定稿和 HTML 预览。
+规划中的远程工作流在新稿未通过审核时丢弃失败稿，将原因和修改建议记入关联选题，等有相关新素材再[重新评选](content-hub/design/topic-pool.md#审核失败后再选)。GitHub 不保留生成的文章，包括初稿、修订稿、定稿和 HTML 预览。
 
 封面和正文成品图只上传到微信公众号素材库。GitHub 仅保留底图等可复用的[创作素材](content-hub/design/graphics.md#图片存放与复用)，归档不附带成品图片。
 

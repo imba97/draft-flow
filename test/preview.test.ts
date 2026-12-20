@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { excerpt, review, verify } from '../src/editor/article.ts'
+import { blockingIssues, excerpt, review, reviewedHash, verify } from '../src/editor/article.ts'
 import { compose, save } from '../src/editor/compose.ts'
 import { banner } from '../src/editor/desk.ts'
-import { diagram } from '../src/render/graphics.ts'
+import { coverSvg, diagram } from '../src/render/graphics.ts'
 import { render } from '../src/render/preview.ts'
 
 const dirs: string[] = []
@@ -48,6 +48,25 @@ const article: Article = {
   ],
   changes: []
 }
+
+it('封面只显示稿件指定的两行标题和可选特性，不附加模板文案', () => {
+  const lines: Article['cover'] = ['Offer Hunter', '看 JD 匹配度']
+  const texts = (feature?: string) => Array.from(coverSvg(lines, feature).matchAll(/<text [^>]*>([^<]*)<\/text>/g), m => m[1])
+  expect(texts()).toEqual(lines)
+  expect(texts('生成打招呼语')).toEqual([...lines, '生成打招呼语'])
+  expect(texts('A&B')).toContain('A&amp;B')
+})
+
+it('封面小字随稿审核，拦截正文外的特性和旧模板标语', () => {
+  const copy = { ...article, coverFeature: '打开面板' }
+  expect(blockingIssues(copy, sources)).toEqual([])
+  expect(reviewedHash(copy, sources, [])).not.toBe(reviewedHash(article, sources, []))
+  expect(blockingIssues({ ...article, coverFeature: '自动提交日志' }, sources).join()).toContain('封面小字')
+  expect(blockingIssues({
+    ...article,
+    cover: ['记录开发，', '也记录折腾。']
+  }, sources).join()).toContain('固定口号')
+})
 
 it('彩蛋只接受相邻的多角色原话，无法核对时省略', () => {
   const lines = [
@@ -126,22 +145,29 @@ it('即使事实正确且没命中禁用词，正文的空泛感悟也会退回�
   const copy = { ...article, body: `${article.body}\n\n让每一次探索都更有温度。` }
   expect(verify(copy, sources)).toEqual([])
   const result = await review(async ({ schema }) => {
-    expect(schema?.required).toEqual(expect.arrayContaining(['titleIssues', 'bodyIssues']))
+    expect(schema?.required).toEqual(expect.arrayContaining(['issues', 'resolved', 'coreGap']))
     return {
       provider: 'mock',
       model: 'test',
       value: '',
       structured: {
-        pass: true,
-        issues: [],
-        titleIssues: [],
-        bodyIssues: ['“更有温度”与示例无关，停在打开面板这一步'],
+        issues: [
+          {
+            id: '空泛结尾',
+            severity: '修订',
+            target: '正文“更有温度”',
+            reason: '与示例无关',
+            fix: '停在打开面板这一步'
+          }
+        ],
+        resolved: [],
+        coreGap: null,
         note: '事实有依据'
       }
     }
   }, copy, sources, [])
   expect(result.pass).toBe(false)
-  expect(result.issues.join()).toMatch(/正文.*更有温度/)
+  expect(result.issues[0]?.target).toMatch(/正文.*更有温度/)
 })
 
 it('并列对比不引入流程箭头，拒绝 SVG 注入', () => {
@@ -153,7 +179,7 @@ it('并列对比不引入流程箭头，拒绝 SVG 注入', () => {
   expect(output.svg).toContain('&lt;script&gt;')
 })
 
-it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无正文图', async () => {
+it('手动修稿保留旧稿，首轮退回后复审通过就停止，允许无正文图', async () => {
   const revise = await temp()
   const out = await temp()
   await save(revise, 'article.json', article)
@@ -167,18 +193,30 @@ it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无�
   const answers = [
     edited,
     {
-      pass: true,
-      issues: [],
-      titleIssues: ['标题故意隐去工具用途，改用原题'],
-      bodyIssues: [],
+      issues: [
+        {
+          id: '隐去用途',
+          severity: '修订',
+          target: '标题',
+          reason: '标题故意隐去工具用途',
+          fix: '改用原题'
+        }
+      ],
+      resolved: [],
+      coreGap: null,
       note: '需修订'
     },
-    { ...edited, title: '修改标题' },
     {
-      pass: true,
+      ...edited,
+      title: '修改标题',
+      changes: ['R1-1 修改标题']
+    },
+    {
       issues: [],
-      titleIssues: [],
-      bodyIssues: [],
+      resolved: [
+        { id: '隐去用途', reason: '标题已说明用途' }
+      ],
+      coreGap: null,
       note: '已修订'
     }
   ]
@@ -190,10 +228,15 @@ it('手动修稿保留旧稿，首次审核退回后只追加一轮，允许无�
       expect(system).toMatch(/本次写稿日期为 \d{4}-\d{2}-\d{2}/)
       expect(schema?.properties).toHaveProperty(answers.length % 2 === 0
         ? 'body'
-        : 'pass')
+        : 'resolved')
       const input = JSON.parse(prompt)
       if (answers.length === 2)
-        expect(input.review.issues.join()).toContain('标题故意隐去工具用途')
+        expect(input.review.issues[0].reason).toContain('标题故意隐去工具用途')
+      if (answers.length === 1) {
+        expect(input.previous.issues[0].number).toBe('R1-1')
+        expect(input.previousArticle.title).toBe(article.title)
+        expect(input.article.changes).toEqual(['R1-1 修改标题'])
+      }
       dates.push(input.sources[0].publishedOn)
       return {
         value: '',
@@ -247,7 +290,11 @@ it('预览中隔离内部审核和圆桌，正文只用本地图，横幅只用 
       {
         hash: '',
         pass: false,
-        issues: ['异常'],
+        issues: [],
+        round: 1,
+        changes: [],
+        resolved: [],
+        coreGap: null,
         note: '检查'
       }
     ],
@@ -270,4 +317,130 @@ it('预览中隔离内部审核和圆桌，正文只用本地图，横幅只用 
   expect(page).not.toContain('src="https://invalid.example')
   expect(await readFile(join(transcript, 'article.md'), 'utf8')).not.toContain('一句吐槽')
   expect(await readFile(join(transcript, 'roundtable/index.md'), 'utf8')).toContain('一句吐槽')
+})
+
+const finding = {
+  id: '把建议写成亲历',
+  severity: '阻断',
+  target: '我的做法',
+  reason: '没有个人经历的依据',
+  fix: '改成可以这样做'
+}
+
+async function simulate(...reports: Record<string, unknown>[]) {
+  const revise = await temp()
+  const out = await temp()
+  await save(revise, 'article.json', article)
+  await save(revise, 'sources.json', sources)
+  const phases: string[] = []
+  const session = await compose({
+    out,
+    log: () => {},
+    call: async ({ prompt, schema }) => {
+      const input = JSON.parse(prompt)
+      const writing = Boolean(schema?.properties.body)
+      if (!writing)
+        phases.push(input.phase)
+      const structured = writing
+        ? {
+            ...article,
+            changes: [`第 ${phases.length + 1} 次修订`]
+          }
+        : {
+            note: '已核对',
+            issues: [],
+            resolved: [],
+            coreGap: null,
+            ...reports.shift()
+          }
+      return {
+        value: '',
+        structured,
+        provider: 'mock',
+        model: 'test'
+      }
+    }
+  }, { revise, instruction: '按原文核实', roundtable: false })
+  return { out, phases, reviews: session!.reviews }
+}
+
+it('只剩建议时首轮即通过，保留建议供作者查看', async () => {
+  const { reviews } = await simulate({
+    issues: [
+      { ...finding, severity: '建议', reason: '可增加一个例子' }
+    ]
+  })
+  expect(reviews).toHaveLength(1)
+  expect(reviews[0]).toMatchObject({
+    pass: true,
+    issues: [
+      { number: 'R1-1', severity: '建议' }
+    ]
+  })
+})
+
+it('重复项按最严重的等级合并，漏报不能清掉阻断项，第三轮停止', async () => {
+  const { reviews, phases, out } = await simulate({
+    issues: [
+      { ...finding, severity: '修订' },
+      { ...finding, id: '无依据的个人经历', target: '「我的做法」' },
+      { ...finding, reason: '缺少原话' }
+    ]
+  }, {}, {})
+  expect(phases).toEqual(['全面审核', '修订复核', '最终核对'])
+  for (const r of reviews) {
+    expect(r.pass).toBe(false)
+    expect(r.issues).toHaveLength(1)
+    expect(r.issues[0]).toMatchObject({ severity: '阻断', number: 'R1-1' })
+    expect(JSON.parse(await readFile(join(out, `article-round-${r.round}.json`), 'utf8')).changes).toEqual(r.changes)
+  }
+})
+
+it('第三轮解决阻断后允许保留非阻断修订项，编号不变', async () => {
+  const revision = {
+    ...finding,
+    id: '图示范围',
+    target: '流程图',
+    severity: '修订'
+  }
+  const { reviews } = await simulate({
+    issues: [finding, revision]
+  }, {
+    issues: [revision],
+    resolved: [
+      { id: finding.id, reason: '改为客观描述' }
+    ]
+  }, {
+    issues: [revision]
+  })
+  expect(reviews.map(r => r.pass)).toEqual([false, false, true])
+  expect(reviews[2]?.issues).toMatchObject([
+    { number: 'R1-2', severity: '修订' }
+  ])
+})
+
+it('核心材料无法支撑时不再调用编辑', async () => {
+  const { reviews } = await simulate({ coreGap: '没有该项目的介绍或文档' })
+  expect(reviews).toHaveLength(1)
+  expect(reviews[0]?.pass).toBe(false)
+})
+
+it('程序校验的独立阻断项不会互相合并或被模型放行', async () => {
+  const result = await review(async () => ({
+    value: '',
+    provider: 'mock',
+    model: 'test',
+    structured: {
+      issues: [],
+      resolved: [],
+      coreGap: null,
+      note: '未见问题'
+    }
+  }), {
+    ...article,
+    body: article.body.replace('[[figure]]', '')
+  }, [], [])
+  expect(result.pass).toBe(false)
+  expect(result.issues.length).toBeGreaterThan(1)
+  expect(result.issues.every(i => i.severity === '阻断')).toBe(true)
 })
