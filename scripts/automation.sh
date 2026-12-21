@@ -16,12 +16,12 @@ for ((i=0; i<10; i++)); do
   task=(env -u INITX_ENV_TOKEN node_modules/.bin/esno scripts/job.ts "$stage")
   case "$stage" in
     prepare|save|reserve|rejected|settle)
-      "$ix" env run draft-flow-data --config initx-env.config.ts -- "${task[@]}" ;;
+      "$ix" -y env run draft-flow-data --config initx-env.config.ts -- "${task[@]}" ;;
     write)
-      "$ix" env run ai --config initx-env.config.ts -- "${task[@]}" ;;
+      "$ix" -y env run ai --config initx-env.config.ts -- "${task[@]}" ;;
     check|deliver|recover|resume)
-      "$ix" env run draft-flow-ssh --config initx-env.config.ts -- \
-        "$ix" env run wechat-imba97 --config initx-env.config.ts -- "${task[@]}" ;;
+      "$ix" -y env run draft-flow-ssh --config initx-env.config.ts -- \
+        "$ix" -y env run wechat-imba97 --config initx-env.config.ts -- "${task[@]}" ;;
     done) exit 0 ;;
     blocked) echo '审核未通过或微信投递未核实，已停止' >&2; exit 1 ;;
     *) exit 1 ;;
