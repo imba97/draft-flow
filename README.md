@@ -2,7 +2,7 @@
 
 一个喜欢折腾的开发者的个人记录。从 imba97 的公开项目和博客中寻找话题，写成带配图的公众号文章，送进微信草稿箱，由本人决定是否发布。
 
-**当前进度**　已支持在线选题、两场万事屋圆桌、写作、审核、程序配图、本地预览、修稿和新建微信草稿。更新微信原稿、[创作数据仓库](content-hub/design/data-repository.md)和定时工作流尚未接入。
+**当前进度**　已支持在线选题、两场万事屋圆桌、仓库查证、写作大纲、分阶段续跑、写作、审核、程序配图、本地预览、修稿和新建微信草稿。更新微信原稿、[创作数据仓库](content-hub/design/data-repository.md)和定时工作流尚未接入。
 
 [内容中枢](content-hub/README.md)汇集了作者偏好、写作规则、选题模板、提示词、万事屋配置和项目设计文档。
 
@@ -42,7 +42,11 @@ pnpm dev preview --topic https://github.com/hobo-rs/hobo --instruction "Hobo 主
 
 每条命令单独运行一次。省略 `--topic` 由编辑从候选中选择。没有合适的选题时留下选题理由并结束。加上 `--no-roundtable` 可以跳过讨论，仍会运行独立审核。圆桌发言只提供编辑建议，只有通过审核的连续原话才可能作为文末彩蛋。
 
-传入 GitHub 公开仓库的 HTTPS 根链接时，直接读取默认分支 README，无需项目索引或个人动态收录。先尝试 `README.md`，失败后通过 GitHub API 读取仓库的默认说明文件。两处均无法读取时停止，不换选题。选题与写稿使用同一份经过清理的材料，正文来源最多保留前 6500 个字符。用 `--instruction` 补充作者确认的项目定位，编辑和审核都会看到。
+传入 GitHub 公开仓库的 HTTPS 根链接时，直接读取默认分支 README，无需项目索引或个人动态收录。先尝试 `README.md`，失败后通过 GitHub API 读取仓库的默认说明文件。两处均无法读取时停止，不换选题。选题与写稿使用同一份经过清理的材料，单份初始材料最多保留前 6500 个字符。用 `--instruction` 补充作者确认的项目定位，编辑和审核都会看到。
+
+自动关联的仓库同样支持 GitHub API 回退。项目 README 不可用时暂缓本次写作。编辑从公开目录中选择文档、测试、源码或发布记录，根据材料规划大纲和[目标篇幅](content-hub/writing/lengths.json)。主要用法不清时补查，有疑问的旁支留在内部记录。研究、大纲、正文和证据各自按问题选取相关原文片段，独立审核仍读取完整的本地来源。首轮直接审初稿，只有收到修订意见才再次改写。两场圆桌照常进行，读稿时只传章节节选和图题。
+
+正文可以穿插多张[原始截图和技术图](content-hub/design/graphics.md#正文配图来源)。Markdown、预览和微信按同一顺序放图。上传前核对原图摘要、列表和图位，微信回读时逐项比较列表内容、起始编号和图片顺序。
 
 打开命令打印的 `out/<本次目录>/preview.html` 即可阅读。通过顶部导航在文章、万事屋和审核之间切换。除 ci-kit 的线上圆桌横幅和延伸阅读链接外，可以离线阅读。输出目录已从 Git 排除。
 
@@ -50,22 +54,33 @@ pnpm dev preview --topic https://github.com/hobo-rs/hobo --instruction "Hobo 主
 | --- | --- |
 | `article.md`、`article.json` | 正文和用于继续修订的结构化稿件 |
 | `roundtable/index.md` | 本次讨论合辑，两个场次还各有 Markdown 和原始记录 |
-| `images/`、`images.json` | 封面和必要的正文图，保留 SVG、PNG、底图文件名、绘图方式与尺寸 |
+| `images/`、`images.json` | 封面和必要的正文图，保留原文截图、技术图 SVG、PNG、底图文件名、绘图方式与尺寸 |
 | `sources.json`、`draft.json` | 本次取用的原文节选、编辑修订前的稿件 |
+| `research*.json`、`outline.json` | 研究问题、所选文件、文章类型、分段预算和使用的材料编号 |
+| `metrics.json` | 阶段用时、正文统计、资料数量、调用次数和模型返回的 Token 用量。缺少用量的失败请求和服务内部重试不计入 Token |
+| `options.json`、`checkpoints/` | 本地续跑所用参数和已完成的阶段结果，包含公开素材和稿件，不入库 |
 | `article-round-1.json` 等 | 每轮提交审核的稿件，按实际轮数保存 |
 | `review.json` | 每轮问题编号、级别、依据、改法、解决记录、核心素材缺口和通过结果 |
 
 编辑和审核最多进行三轮，依次为全面审核、修订复核、最终核对。只有建议时直接通过。前两轮存在阻断或修订项时，编辑根据报告改稿。第三轮只要没有阻断项即可通过，未采纳的意见仍可在预览中查看。核心素材不足或审核中断会提前停止。未通过时本地预览保留，命令以非零状态退出。详见[问题分级和停止条件](content-hub/review/checklist.md#退回修订与停止条件)。
 
+### 恢复中断任务
+
+```sh
+pnpm dev preview --resume out/中断的目录名
+```
+
+仅用于新流程中断的任务。沿用原任务设置和已完成的阶段，仅重新执行未完成的部分。已完成审核和排版或有微信投递记录的目录不能覆盖。不要并发操作同一目录。材料不足而暂缓的选题需等有新材料时重新发起。
+
 ### 修订本地稿件
 
-将示例中的目录换成上次命令输出的目录。修订读取 `article.json` 和 `sources.json`，不会读取手工改动的 `article.md`。跳过选题和素材圆桌，保留原目录，另存新的预览。
+将示例中的目录换成上次命令输出的目录。修订读取 `article.json` 和 `sources.json`，不会读取手工改动的 `article.md`。跳过选题和素材圆桌，保留原目录，另存新的预览。继承已完成的审核轮次。每篇最多完成三轮，中断的调用不算完成一轮。
 
 ```sh
 pnpm dev preview --revise out/原目录名 --instruction "精简开头，保留上报示例和图"
 ```
 
-[写作约束](content-hub/writing/rules.md)由编辑和审核共用。[各阶段提示词](content-hub/prompts)与[万事屋配置](content-hub/roundtable/desk)可分别调整。当前用程序绘制封面和正文技术图。流程图、单向架构图、并列对比图各有[四套模板](content-hub/design/graphics.md#正文图模板)，程序自动选版、生成 SVG 并导出 PNG。Windows 使用微软雅黑，macOS 使用苹方，Linux 请安装 Noto Sans CJK SC。Seedream 仍在规划中。
+[写作约束](content-hub/writing/rules.md)由编辑和审核共用。[各阶段提示词](content-hub/prompts)与[万事屋配置](content-hub/roundtable/desk)可分别调整。当前用程序绘制封面和正文技术图。流程图、单向架构图、并列对比图各有[四套模板](content-hub/design/graphics.md#正文图模板)，另有分支图展示多输入、汇合和多输出。程序自动选版、生成 SVG 并导出 PNG。Windows 使用微软雅黑，macOS 使用苹方，Linux 请安装 Noto Sans CJK SC。Seedream 仍在规划中。
 
 ### 存入微信公众号草稿箱
 

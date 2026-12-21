@@ -1,45 +1,74 @@
 import type { Candidate, Source } from './sources.ts'
 import { Buffer } from 'node:buffer'
+import { readmeLinks } from './photos.ts'
 import { blogEntries, githubEntries, plainText, projectEntries, shortlist } from './sources.ts'
 
 export function redact(text: string) {
   return text
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '')
     .replace(/^.*(?:secret|_TOKEN|api[_-]?key|password|\.env\b|@[\w-]+\.\w|^[A-Z_]{4,}=|AKLT[A-Z0-9]{12}|sk-[\w-]{20}|Bearer\s+[\w.-]{15}).*$/gim, '')
     .replace(/\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b/g, '[地址]')
     .trim()
 }
 
-async function download(url: string) {
+async function request(url: string) {
   const response = await fetch(url, {
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(14000),
     redirect: 'error',
     headers: { 'User-Agent': 'draft-flow/0.1' }
   })
-  if (!response.ok)
+  if (!response.ok) {
+    if (response.status < 500 && response.status !== 408)
+      throw new PermanentError(`HTTP ${response.status}`)
     throw new Error(`HTTP ${response.status}`)
+  }
   const body = await response.text()
   if (!body.trim())
     throw new Error('来源为空')
   return body
 }
 
-// 指定仓库时不依赖个人动态或项目索引。只从固定的 GitHub 主机读取公开 README。
-async function directRepo(topic: string): Promise<Candidate> {
-  const match = topic.match(/^https:\/\/github\.com\/([\w-]+)\/([\w.-]+)\/?(?:[?#].*)?$/i)
+class PermanentError extends Error {}
+
+export async function download(url: string) {
+  return request(url).catch((error) => {
+    if (error instanceof PermanentError)
+      throw error
+    return request(url)
+  })
+}
+
+export function repository(url: string) {
+  const match = url.trim().match(/^https:\/\/github\.com\/([\w-]+)\/([\w.-]+)\/?(?:[?#].*)?$/i)
   const name = match?.[2]?.replace(/\.git$/i, '')
   if (!name || /^\.+$/.test(name))
     throw new Error('请提供 GitHub 仓库根链接，例如 https://github.com/owner/repo')
-  const fullName = `${match![1]}/${name}`
+  return `${match![1]}/${name}`
+}
+
+export function decode(content: string) {
+  const data = JSON.parse(content)
+  if (data.encoding !== 'base64' || typeof data.content !== 'string')
+    return ''
+  return Buffer.from(data.content, 'base64').toString('utf8')
+}
+
+async function readme(fullName: string) {
+  const raw = `https://raw.githubusercontent.com/${fullName}/HEAD/README.md`
+  const api = `https://api.github.com/repos/${fullName}/readme`
+  const markdown = await download(raw).catch(() => download(api).then(decode)).catch(() => '')
+  return {
+    body: redact(markdown).slice(0, 6500),
+    images: readmeLinks(markdown, fullName)
+  }
+}
+
+// 指定仓库时不依赖个人动态或项目索引。只从固定的 GitHub 主机读取公开 README。
+async function directRepo(topic: string): Promise<Candidate> {
+  const fullName = repository(topic)
+  const name = fullName.split('/')[1]!
   const repo = `https://github.com/${fullName}`
-  const markdown = await download(`https://raw.githubusercontent.com/${fullName}/HEAD/README.md`)
-    .catch(async () => {
-      const data = JSON.parse(await download(`https://api.github.com/repos/${fullName}/readme`))
-      if (data.encoding === 'base64' && typeof data.content === 'string')
-        return Buffer.from(data.content, 'base64').toString('utf8')
-      return ''
-    })
-    .catch(() => '')
-  const body = redact(markdown).slice(0, 6500)
+  const { body, images } = await readme(fullName)
   if (!body)
     throw new Error(`无法读取 ${repo} 的公开 README，请检查仓库地址和网络`)
   const summary = body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 260)
@@ -48,7 +77,12 @@ async function directRepo(topic: string): Promise<Candidate> {
     title: fullName,
     summary,
     repo,
-    readme: { title: `${fullName} README`, url: repo, body }
+    readme: {
+      title: `${fullName} README`,
+      url: repo,
+      body,
+      images
+    }
   }
 }
 
@@ -90,6 +124,12 @@ export async function collect(topic?: string) {
   return {
     candidates: candidates.map(c => ({
       ...c,
+      blog: c.blog && {
+        ...c.blog,
+        title: redact(c.blog.title),
+        body: redact(c.blog.body).slice(0, 6500)
+      },
+      searchHint: undefined,
       title: redact(c.title),
       summary: redact(c.summary).slice(0, 260)
     })),
@@ -120,13 +160,19 @@ export async function expand(candidate: Candidate, warnings: string[]) {
     sources.push(candidate.readme)
   }
   else if (candidate.repo) {
-    const repo = candidate.repo.slice('https://github.com/'.length)
-    const url = `https://raw.githubusercontent.com/${repo}/HEAD/README.md`
-    const readme = await download(url).catch(() => '')
-    if (readme)
-      sources.push({ title: `${repo} README`, url, body: readme })
-    else
-      warnings.push(`README 不可用 ${url}`)
+    const repo = repository(candidate.repo)
+    const { body, images } = await readme(repo)
+    if (body) {
+      sources.push({
+        title: `${repo} README`,
+        url: candidate.repo,
+        body,
+        images
+      })
+    }
+    else {
+      warnings.push(`README 不可用 ${candidate.repo}`)
+    }
   }
   if (candidate.page) {
     try {

@@ -1,13 +1,17 @@
 import type { TextCaller } from '@ci-kit/roundtable'
 import type { Source } from '../collect/sources.ts'
 import type { Line } from './desk.ts'
+import type { Outline } from './plan.ts'
 import type { Review } from './review.ts'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import MarkdownIt from 'markdown-it'
 import { z } from 'zod'
 import { authorDate, staleTimeIssues } from '../dates.ts'
+import { compactLists, listStructure } from '../render/lists.ts'
+import { figures, marker } from '../render/media.ts'
 import { ask } from './model.ts'
+import { measure, preferences, shortfall } from './plan.ts'
 import { assess, phases, reviewSchema } from './review.ts'
 
 const short = (size: number) => z.string().trim().min(1).max(size)
@@ -15,7 +19,13 @@ const sourceId = z.string().regex(/^S\d+$/)
 export const titleLimit = 32
 
 export const figureSchema = z.strictObject({
-  kind: z.enum(['flow', 'architecture', 'comparison']).describe('顺序步骤、模块依赖或并列对比'),
+  kind: z.enum([
+    'flow',
+    'architecture',
+    'comparison',
+    'branch'
+  ]).describe('顺序步骤、单向模块依赖、并列对比或多输入输出'),
+  inputs: z.number().int().min(1).max(3).optional().describe('仅 branch 必填。steps 前几项是并列输入，随后一项是处理节点，剩余项是输出，输入和输出各 1 到 3 项'),
   title: short(24).describe('图的标题'),
   steps: z.array(z.strictObject({
     label: short(18).describe('节点名称'),
@@ -35,6 +45,7 @@ export const articleSchema = z.strictObject({
   coverFeature: short(10).optional().catch(undefined).describe('可选小字。用 4 到 8 字概括有原文依据的客观特性，不要求逐字摘录，无法确认就省略'),
   body: z.string().trim().min(100).max(6000).describe('Markdown 正文。配图时用空行隔开单独一行的 [[figure]]'),
   figure: figureSchema.nullable().describe('正文配图方案，无需配图时为 null'),
+  moreFigures: z.array(figureSchema).min(1).max(2).optional(),
   evidence: z.array(z.strictObject({
     claim: short(180).describe('文中的具体论断'),
     source: sourceId.describe('来源编号，如 S1'),
@@ -62,7 +73,10 @@ export type EvidenceSource = Source & { id: string }
 
 export function rules(task: 'select' | 'write' | 'review') {
   const shared = readFileSync('content-hub/writing/rules.md', 'utf8')
-  return `本次写稿日期为 ${authorDate(new Date())}（北京时间）。\n\n${shared}\n\n${readFileSync(`content-hub/prompts/${task}.md`, 'utf8')}`
+  const profile = task === 'select'
+    ? ''
+    : preferences()
+  return `本次写稿日期为 ${authorDate(new Date())}（北京时间）。\n\n${profile}\n\n${shared}\n\n${readFileSync(`content-hub/prompts/${task}.md`, 'utf8')}`
 }
 
 // 这里只解析标记，不渲染 HTML。代码示例中的 <device-id> 等占位符应当保留。
@@ -91,9 +105,13 @@ function wordingIssues(article: Article, extra: Line[]) {
     check('封面小字', article.coverFeature)
   check('摘要', article.summary)
   check('正文', article.body)
-  if (article.figure) {
-    check('图题', article.figure.title)
-    for (const step of article.figure.steps) {
+  for (const heading of article.body.match(/^#{2,4} .+$/gm) ?? []) {
+    if (/替你做哪|看懂差异|值得一提的设计|先看边界|一文看懂|到底能做什么|讲清楚/.test(heading))
+      issues.push(`把小标题「${heading}」改为具体的操作或技术名词`)
+  }
+  for (const fig of figures(article)) {
+    check('图题', fig.title)
+    for (const step of fig.steps) {
       check('图中节点', step.label)
       check('图中说明', step.detail)
     }
@@ -103,6 +121,31 @@ function wordingIssues(article: Article, extra: Line[]) {
   return issues
 }
 
+export function validBranch(figure: NonNullable<Article['figure']>) {
+  const n = figure.inputs ?? 0
+  const outputs = figure.steps.length - n - 1
+  return n >= 1 && n <= 3 && outputs >= 1 && outputs <= 3 && figure.steps.length >= 4
+}
+
+export function layoutIssue(body: string, sources: EvidenceSource[]) {
+  const slots: string[] = body.match(marker) ?? []
+  const photos = slots.filter(s => s !== '[[figure]]')
+  const available = sources.flatMap(s => s.photos?.map(p => `[[photo:${p.id}]]`) ?? [])
+  const blocks = markdown.parse(body, {}).filter(t => t.type === 'inline' && t.level === 1 && slots.includes(t.content))
+  if (blocks.length !== slots.length || /\[\[(?:figure|photo)/.test(body.replace(marker, '')))
+    return '图位必须独占一段，前后空行。删除图位下方的字符图、箭头和图注'
+  if (new Set(photos).size !== photos.length || photos.some(s => !available.includes(s)))
+    return '原图编号不存在或重复，请只用材料提供的编号且每张至多一次'
+  if (slots.length - photos.length > 3)
+    return '技术图最多三张'
+  try {
+    listStructure(compactLists(markdown.render(body)))
+  }
+  catch {
+    return '列表有空项，请补全内容或移除空编号'
+  }
+}
+
 export function blockingIssues(article: Article, sources: EvidenceSource[], extra: Line[] = []) {
   const copy = [
     article.title,
@@ -110,8 +153,10 @@ export function blockingIssues(article: Article, sources: EvidenceSource[], extr
     ...article.cover,
     article.coverFeature,
     article.body,
-    article.figure?.title,
-    ...(article.figure?.steps.flatMap(s => [s.label, s.detail]) ?? [])
+    ...figures(article).flatMap(f => [
+      f.title,
+      ...f.steps.flatMap(s => [s.label, s.detail])
+    ])
   ].join('\n')
   const issues = staleTimeIssues(copy, sources, authorDate(new Date()))
   const cover = [...article.cover, article.coverFeature].join('').replace(/[\s\p{P}]/gu, '')
@@ -119,16 +164,20 @@ export function blockingIssues(article: Article, sources: EvidenceSource[], extr
     issues.push('封面删除固定口号和栏目名，只保留本篇主题、用途和特性')
   if ([...article.title].length > titleLimit)
     issues.push(`文章标题不能超过 ${titleLimit} 个字符，保留主要问题并精简措辞`)
-  const slots = article.body.split('[[figure]]').length - 1
-  if (slots !== Number(Boolean(article.figure)) || (slots && !/^\[\[figure\]\]$/m.test(article.body)))
-    issues.push('图位必须与配图一一对应，单独成行')
+  const layout = layoutIssue(article.body, sources)
+  if (layout)
+    issues.push(layout)
+  if ((article.body.match(/\[\[figure\]\]/g)?.length ?? 0) !== figures(article).length || (!article.figure && article.moreFigures))
+    issues.push('图位必须与配图一一对应')
+  if (figures(article).some(f => f.kind === 'branch' && !validBranch(f)))
+    issues.push('分支图需要 1～3 个输入、一个处理节点和 1～3 个输出，至少四项')
   if (hasForbiddenMarkup(article.body))
     issues.push('删除外部图片、HTML 或重复的一级标题')
   if (/AKLT[A-Z0-9]{12,}|BEGIN [A-Z ]*PRIVATE KEY|sk-[\w-]{20,}|Bearer\s+[\w.-]{15,}/i.test(JSON.stringify([article, extra])))
     issues.push('移除可能的凭据')
 
   const ids = new Map(sources.map(s => [s.id, s.body]))
-  for (const id of article.figure?.sources ?? []) {
+  for (const id of figures(article).flatMap(f => f.sources)) {
     if (!ids.has(id))
       issues.push(`图示引用的 ${id} 不存在`)
   }
@@ -165,7 +214,7 @@ export function reviewedHash(article: Article, sources: EvidenceSource[], extra:
   return createHash('sha256').update(data).digest('hex')
 }
 
-export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article, instruction?: string) {
+export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article, instruction?: string, outline?: Outline, comments?: Line[], confirmed?: Review['resolved']) {
   const round = (previous?.round ?? 0) + 1
   const check = (reason: string, severity: '阻断' | '修订', index: number) => ({
     id: previous?.issues.find(i => i.id.startsWith('校验-') && i.reason === reason)?.id ?? `校验-${round}-${severity}-${index + 1}`,
@@ -181,9 +230,23 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
     ...Array.from(new Set(blockers)).map((reason, i) => check(reason, '阻断', i)),
     ...Array.from(new Set(wordingIssues(main, extra))).map((reason, i) => check(reason, '修订', i))
   ]
+  const shortage = outline && shortfall(main.body, outline)
+  if (shortage) {
+    checks.push(check(shortage, measure(main.body).words < 500
+      ? '阻断'
+      : '修订', checks.length))
+  }
   const verdict = await ask(call, rules('review'), {
     round,
     phase: phases[round - 1],
+    outline: outline && {
+      genre: outline.genre,
+      target: outline.target,
+      sections: outline.sections.map(s => s.focus)
+    },
+    comments: comments?.slice(0, 6),
+    confirmed,
+    length: measure(main.body),
     instruction,
     sources,
     article,

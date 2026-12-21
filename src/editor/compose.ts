@@ -1,20 +1,29 @@
 import type { TextCaller } from '@ci-kit/roundtable'
+import type { Catalog } from '../collect/research.ts'
 import type { Article, EvidenceSource } from './article.ts'
 import type { Line, Stage } from './desk.ts'
+import type { Outline } from './plan.ts'
 import type { Review } from './review.ts'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { collect, expand } from '../collect/online.ts'
+import { collectPhotos, photoSchema } from '../collect/photos.ts'
+import { catalog } from '../collect/research.ts'
 import { articleSchema, excerpt, review, rules, savedArticleSchema } from './article.ts'
 import { discuss } from './desk.ts'
 import { ask } from './model.ts'
-import { phases } from './review.ts'
+import { maxSources, measure, outline, research } from './plan.ts'
+import { confirmed, phases } from './review.ts'
+import { journal, read, save } from './session.ts'
+import { describe, writeBody } from './write.ts'
 
 export interface Options {
   topic?: string
   instruction?: string
   revise?: string
+  resume?: string
   roundtable?: boolean
 }
 
@@ -31,17 +40,16 @@ export interface Meeting {
   status: string
 }
 
-export async function save(out: string, file: string, value: unknown) {
-  await writeFile(join(out, file), `${JSON.stringify(value, null, 2)}\n`)
-}
+export { save } from './session.ts'
 
 export const sourceList = z.array(z.object({
   id: z.string().regex(/^S\d+$/),
   url: z.url().startsWith('https://'),
   title: z.string(),
   body: z.string().min(1).max(6500),
-  publishedOn: z.iso.date().optional()
-})).min(1).max(4)
+  publishedOn: z.iso.date().optional(),
+  photos: z.array(photoSchema).max(4).optional()
+})).min(1).max(maxSources)
 
 export function selectionSchema(count: number) {
   return z.strictObject({
@@ -52,9 +60,10 @@ export function selectionSchema(count: number) {
 }
 
 export async function compose(session: Session, options: Options) {
-  const { out, call, log } = session
+  const { out, log } = session
   const { topic, instruction, revise } = options
   const warnings: string[] = []
+  const { call, step, metrics } = await journal(out, session.call, log, warnings)
   const meetings: Meeting[] = []
   const roundDir = join(out, 'roundtable')
   await mkdir(roundDir, { recursive: true })
@@ -66,7 +75,7 @@ export async function compose(session: Session, options: Options) {
       ? '万事屋正在翻素材'
       : '万事屋正在读初稿')
     try {
-      const result = await discuss(stage, input, roundDir, call)
+      const result = await step(`meeting-${stage}`, () => discuss(stage, input, roundDir, call))
       meetings.push(result)
       await save(roundDir, 'sessions.json', meetings)
       if (!result.lines.length)
@@ -83,19 +92,70 @@ export async function compose(session: Session, options: Options) {
   let sources: EvidenceSource[]
   let draft: Article
   let angle: string
+  let files: Catalog | undefined
+  let plan: Outline | undefined
+  const reviews: Review[] = []
+  const context = () => ({ sources, angle, instruction })
+
+  async function investigate(name: string, gap?: string) {
+    log(gap ? '按材料缺口补查资料' : '编辑正在研究问题、选择查证材料')
+    const result = await step(name, () => research(call, context(), files, warnings, gap))
+    sources = sourceList.parse(result.sources)
+    await save(out, 'sources.json', sources)
+    const { questions, selected } = result
+    await save(out, `${name}.json`, { gap, questions, selected })
+    log(`已收集 ${sources.length} 份资料 · ${questions.join(' ')}`)
+    return questions
+  }
+
+  async function write(name: string, previous?: Article, comments?: Line[]) {
+    const assignment = {
+      ...context(),
+      previous,
+      comments,
+      confirmed: confirmed(reviews),
+      review: reviews.at(-1)
+    }
+    if (!plan) {
+      // 兼容没有大纲的历史预览。
+      return step(name, () => ask(call, rules('write'), assignment, articleSchema))
+    }
+    const task = { ...assignment, outline: plan }
+    const body = await step(`${name}-body`, () => writeBody(call, task))
+    log(`正文约 ${measure(body).words} 字，正在编排标题、配图和依据`)
+    return step(`${name}-metadata`, () => describe(call, task, body))
+  }
+
   if (revise) {
     if (!instruction?.trim() || topic)
       throw new Error('修稿须提供 --instruction，不可同时指定 --topic')
     const dir = resolve(revise)
-    draft = savedArticleSchema.parse(JSON.parse(await readFile(join(dir, 'article.json'), 'utf8')))
-    sources = sourceList.parse(JSON.parse(await readFile(join(dir, 'sources.json'), 'utf8')))
+    draft = savedArticleSchema.parse(await read(dir, 'article.json'))
+    sources = sourceList.parse(await read(dir, 'sources.json'))
     angle = draft.title
+    for (const photo of sources.flatMap(s => s.photos ?? [])) {
+      await mkdir(join(out, 'images'), { recursive: true })
+      const file = `images/${photo.id}.png`
+      await copyFile(join(dir, file), join(out, file))
+    }
+    if (existsSync(join(dir, 'review.json'))) {
+      const prior: Review[] = (await read(dir, 'review.json')).reviews
+      for (const item of prior) {
+        if (!item.hash)
+          break
+        reviews.push({ ...item, round: reviews.length + 1 })
+      }
+      if (reviews.length >= phases.length)
+        throw new Error('该稿已完成三轮审核，不能通过修稿重置轮数')
+    }
+    if (existsSync(join(dir, 'outline.json')))
+      plan = await read(dir, 'outline.json')
+    if (existsSync(join(dir, 'catalog.json')))
+      files = await read(dir, 'catalog.json')
   }
   else {
-    log(topic?.startsWith('https://github.com/')
-      ? '正在读取指定 GitHub 仓库的 README'
-      : '正在收集博客、项目索引和 GitHub 动态')
-    const batch = await collect(topic)
+    log('正在收集选题和公开资料')
+    const batch = await step('candidates', () => collect(topic))
     warnings.push(...batch.warnings)
     const list = batch.candidates.map(({ title, summary, blog, repo }, index) => ({
       index,
@@ -108,47 +168,77 @@ export async function compose(session: Session, options: Options) {
     await save(out, 'candidates.json', { counts: batch.counts, list, warnings })
     const opinions = await meeting('material', { list, instruction })
     log('编辑正在选择角度')
-    const decision = await ask(call, rules('select'), { list, opinions, instruction }, selectionSchema(list.length))
+    const decision = await step('selection', () => ask(call, rules('select'), { list, opinions, instruction }, selectionSchema(list.length)))
     await save(out, 'selection.json', decision)
     if (decision.index === -1) {
       log(`本次没有合适的题目。${decision.reason}`)
       return
     }
     angle = decision.angle
-    log(`核实来源并撰写初稿 · ${angle}`)
-    sources = await expand(batch.candidates[decision.index]!, warnings)
-    draft = await ask(call, rules('write'), { angle, instruction, sources }, articleSchema)
+    const candidate = batch.candidates[decision.index]!
+    log(`核实来源 · ${angle}`)
+    sources = sourceList.parse(await step('sources', async () => {
+      const entries = await expand(candidate, warnings)
+      if (candidate.repo && !entries.some(s => s.url === candidate.repo))
+        throw new Error('项目 README 缺失，暂缓写作，请恢复网络后续跑')
+      return collectPhotos(entries, out, warnings)
+    }))
+    const repo = candidate.repo
+    if (repo)
+      files = await step('catalog', () => catalog(repo, warnings))
+    const questions = await investigate('research')
+    plan = await step('outline', () => outline(call, context(), questions))
+    if (plan.gap && files && sources.length < maxSources) {
+      const before = sources.length
+      const more = await investigate('research-gap', plan.gap)
+      if (sources.length > before) {
+        plan = await step('outline-retry', () => outline(call, context(), [
+          ...questions,
+          ...more
+        ]))
+      }
+    }
+    if (plan.gap) {
+      log('复核核心材料，缩小无法核实的范围')
+      const previousPlan = plan
+      plan = await step('outline-focused', () => outline(call, context(), questions, previousPlan))
+    }
+    await save(out, 'outline.json', plan)
+    if (plan.gap)
+      throw new Error(`材料不足，暂缓创作 · ${plan.gap}`)
+    log(`${plan.genre} · 目标 ${plan.target.join('～')} 字 · ${plan.sections.length} 段大纲`)
+    draft = await write('draft')
   }
 
+  if (files)
+    await save(out, 'catalog.json', files)
+  if (plan)
+    await save(out, 'outline.json', plan)
   await save(out, 'sources.json', sources)
   let article = savedArticleSchema.parse(draft)
   await save(out, 'draft.json', article)
   const comments = await meeting('article', {
-    article: draft,
+    title: draft.title,
     instruction,
-    sources: sources.map(s => ({
-      id: s.id,
-      publishedOn: s.publishedOn,
-      excerpt: s.body.slice(0, 1200)
-    }))
+    excerpts: draft.body.split(/^## /m).filter(Boolean).map(s => s.slice(0, 145)).slice(0, 8),
+    figure: draft.figure?.title
   })
-  const reviews: Review[] = []
-  for (const [attempt, phase] of phases.entries()) {
+  for (let attempt = reviews.length; attempt < phases.length; attempt++) {
+    const phase = phases[attempt]
     log(`第 ${attempt + 1} 轮 · ${phase}`)
     const previous = reviews.at(-1)
     const previousArticle = article
     let interrupted = false
     try {
-      const revised = await ask(call, rules('write'), {
-        sources,
-        angle,
-        instruction,
-        previous: article,
-        comments,
-        review: previous
-      }, articleSchema)
-      article = savedArticleSchema.parse(revised)
-      const { article: reviewed, ...result } = await review(call, article, sourceList.parse(sources), excerpt(article, comments), previous, previous && previousArticle, instruction)
+      const gap = previous?.research || previous?.coreGap || previous?.issues.find(i => i.reason.includes('明显低于'))?.reason
+      if (gap && files && sources.length < maxSources)
+        await investigate(`research-round-${attempt + 1}`, gap)
+      if (revise || previous) {
+        const revised = await write(`edit-${attempt + 1}`, article, comments)
+        article = savedArticleSchema.parse(revised)
+      }
+      const { article: reviewed, ...result } = await step(`review-${attempt + 1}`, () =>
+        review(call, article, sourceList.parse(sources), excerpt(article, comments), previous, previous && previousArticle, instruction, plan, previous ? undefined : comments, confirmed(reviews)))
       article = savedArticleSchema.parse(reviewed)
       reviews.push(result)
     }
@@ -157,7 +247,7 @@ export async function compose(session: Session, options: Options) {
         ? error.message
         : '调用失败'
       interrupted = true
-      warnings.push('本轮编辑或审核中断，已保留待核对的稿件，可使用 --revise 继续修稿。')
+      warnings.push('本轮编辑或审核中断，已保留待核对的稿件，可使用 --resume 继续。')
       reviews.push({
         hash: '',
         pass: false,
@@ -172,23 +262,41 @@ export async function compose(session: Session, options: Options) {
     await save(out, `article-round-${attempt + 1}.json`, article)
     await save(out, 'review.json', { warnings, reviews })
     await save(out, 'article.json', article)
+    Object.assign(metrics, {
+      sources: sources.length,
+      draft: measure(draft.body),
+      final: measure(article.body),
+      completedReviews: reviews.filter(r => r.hash).length
+    })
+    await save(out, 'metrics.json', metrics)
     const result = reviews.at(-1)!
     if (interrupted)
       break
     const counts = ['阻断', '修订', '建议'].map(level => `${level} ${result.issues.filter(i => i.severity === level).length}`)
-    log(result.coreGap
+    const canResearch = Boolean(files && sources.length < maxSources && attempt + 1 < phases.length && result.research)
+    log(result.coreGap && !canResearch
       ? '核心素材不足，提前结束'
       : counts.join('，'))
-    if (result.pass || result.coreGap)
+    if (result.pass || (result.coreGap && !canResearch))
       break
   }
   return {
     article,
     sources,
     meetings,
+    plan,
+    metrics,
     warnings,
     reviews
   }
 }
 
-export type Edition = NonNullable<Awaited<ReturnType<typeof compose>>>
+export interface Edition {
+  article: Article & { author: string }
+  sources: EvidenceSource[]
+  meetings: Meeting[]
+  warnings: string[]
+  reviews: Review[]
+  plan?: Outline
+  metrics?: { calls: number, elapsedMs: number, inputTokens: number, outputTokens: number }
+}

@@ -27,6 +27,9 @@ export const reviewSchema = z.strictObject({
   coreGap: nullableText.transform(value => !value || /^(?:无|没有|无缺口|无核心素材缺口|无核心缺口|无缺失|不适用|none|null|n\/?a)[。.!！]?$/i.test(value)
     ? null
     : value).describe('仅当现有材料完全无法支撑选题且无法通过删改解决时写明缺口，否则填 null'),
+  research: nullableText.transform(value => !value?.trim() || /^(?:无|无需补查|不需要|none|null)$/i.test(value.trim())
+    ? undefined
+    : value.trim()).optional().describe('需要回到仓库补查的关键问题，没有则省略'),
   note: text.describe('最关键的核对依据和结论')
 })
 
@@ -38,6 +41,19 @@ export type Review = Omit<Verdict, 'issues'> & {
   pass: boolean
   round: number
   changes: string[]
+}
+
+export function confirmed(reviews: Review[]) {
+  const facts = new Map<string, string>()
+  for (const report of reviews) {
+    for (const issue of report.issues)
+      facts.delete(issue.id)
+    for (const { id, reason } of report.resolved) {
+      if (!id.startsWith('校验-'))
+        facts.set(id, reason)
+    }
+  }
+  return Array.from(facts, ([id, reason]) => ({ id, reason }))
 }
 
 function normalize(value: string) {
@@ -80,6 +96,15 @@ export function assess(verdict: Verdict, previous: Review | undefined, checks: I
   const prior = previous?.issues ?? []
   const canonicalId = (key: string) => prior.find(i => i.number === key)?.id ?? key
   const program = checks.map(check => ({ ...check }))
+  if (verdict.research && round < phases.length && !verdict.issues.some(i => i.severity !== '建议')) {
+    program.push({
+      id: '校验-补查资料',
+      target: '补查资料',
+      severity: '修订',
+      reason: verdict.research,
+      fix: '补查后重新核实正文'
+    })
+  }
   const reported: Issue[] = []
   for (const issue of verdict.issues) {
     const key = canonicalId(issue.id)

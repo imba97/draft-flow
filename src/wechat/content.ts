@@ -2,7 +2,10 @@ import type { Article, EvidenceSource } from '../editor/article.ts'
 import type { Line } from '../editor/desk.ts'
 import { Buffer } from 'node:buffer'
 import MarkdownIt from 'markdown-it'
+import { publicSources } from '../collect/research.ts'
 import { escapeText as esc } from '../render/graphics.ts'
+import { compactLists, listStructure } from '../render/lists.ts'
+import { media, renderParts } from '../render/media.ts'
 
 const md = new MarkdownIt({ html: false }).disable(['image', 'link', 'autolink'])
 const styles: Record<string, string> = {
@@ -23,21 +26,28 @@ export interface Copy {
   extra: Line[]
 }
 
-export function renderContent({ article, sources, extra }: Copy, image?: string) {
-  if (!!article.figure !== !!image)
+function paragraph(part: string) {
+  return compactLists(md.render(part))
+    .replace(/<(p|h2|h3|strong|blockquote|pre)>/g, (_, tag: string) => `<${tag} style="${styles[tag]}">`)
+}
+
+export function renderContent({ article, sources, extra }: Copy, image?: string | string[]) {
+  const images = Array.isArray(image)
+    ? image
+    : image
+      ? [image]
+      : []
+  const items = media(article, sources)
+  if (images.length !== items.length || images.some(i => !i))
     throw new Error('微信配图与文章不一致')
-  const figure = article.figure && image
-    ? `<p style="text-align:center;margin:20px 0;"><img src="${esc(image)}" alt="${esc(article.figure.title)}" style="width:100%;height:auto;"></p>`
-    : ''
-  const body = article.body.split('[[figure]]').map(part =>
-    md.render(part).replace(/<(p|h2|h3|strong|blockquote|pre)>/g, (_, tag: string) =>
-      `<${tag} style="${styles[tag]}">`)
-  ).join(figure)
+  const body = renderParts(article.body, paragraph, i =>
+    `<p style="text-align:center;margin:20px 0;"><img src="${esc(images[i]!)}" alt="${esc(items[i]!.title)}" style="width:100%;height:auto;"></p>`)
+  listStructure(body)
   const aside = extra.length
     ? `<h3 style="${styles.h3}">万事屋有话说 · AI 圆桌</h3>${extra.map(l => `<p style="${styles.p}"><strong>${esc(l.name)}</strong>&emsp;${esc(l.content)}</p>`).join('')}`
     : ''
   // 普通公众号正文的外链可能失效，保留可复制的原始地址。
-  const links = sources.map(({ title, url }) => {
+  const links = publicSources(sources).map(({ title, url }) => {
     const link = url.replace(/^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/HEAD\/README\.md$/, 'https://github.com/$1')
     return `<p style="margin:10px 0;word-break:break-all;">${esc(title)}<br>${esc(link)}</p>`
   }).join('')

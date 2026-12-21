@@ -3,11 +3,14 @@ import { XMLParser } from 'fast-xml-parser'
 import { parseFragment } from 'parse5'
 import { z } from 'zod'
 import { publicationDate } from '../dates.ts'
+import { photoLinks } from './photos.ts'
 
 export interface Source {
   title: string
   url: string
   body: string
+  images?: { url: string, title: string }[]
+  photos?: { url: string, title: string, id: string, digest: string }[]
   publishedOn?: string
 }
 
@@ -76,6 +79,7 @@ export function blogEntries(xml: string): Candidate[] {
           title,
           url: link,
           body,
+          images: photoLinks(result.data['content:encoded'], link),
           publishedOn: publicationDate(pubDate)
         }
       }

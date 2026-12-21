@@ -1,10 +1,12 @@
 import type { Figure } from './diagram-layout.ts'
 import { createHash } from 'node:crypto'
 import { architectureTemplates } from './architecture.ts'
+import { branchTemplates } from './branch.ts'
 import { comparisonTemplates } from './comparison.ts'
 import { flowTemplates } from './flow.ts'
 
 const templates = {
+  branch: branchTemplates,
   flow: flowTemplates,
   architecture: architectureTemplates,
   comparison: comparisonTemplates

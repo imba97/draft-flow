@@ -1,15 +1,29 @@
 import type { Options } from './editor/compose.ts'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { compose } from './editor/compose.ts'
 import { createModel } from './editor/model.ts'
+import { read, save } from './editor/session.ts'
 import { render } from './render/preview.ts'
 
 export async function preview(options: Options, log: (message: string) => void) {
   const call = createModel()
   const root = resolve('out')
   await mkdir(root, { recursive: true })
-  const out = await mkdtemp(join(root, `${new Date().toISOString().slice(0, 10)}-`))
+  if (options.resume && (options.topic || options.instruction || options.revise || options.roundtable === false))
+    throw new Error('--resume 必须单独使用，沿用原任务设置')
+  const out = options.resume
+    ? resolve(options.resume)
+    : await mkdtemp(join(root, `${new Date().toISOString().slice(0, 10)}-`))
+  if (options.resume) {
+    if (existsSync(join(out, 'wechat.json')) || existsSync(join(out, 'complete.json')))
+      throw new Error('该任务已经结束或已投递，不可覆盖')
+    options = await read(out, 'options.json')
+  }
+  else {
+    await save(out, 'options.json', options)
+  }
   log(`本次输出目录 ${out}`)
   const edition = await compose({ out, call, log }, options)
   if (!edition)
@@ -19,6 +33,8 @@ export async function preview(options: Options, log: (message: string) => void) 
   for (const warning of edition.warnings)
     console.warn(warning)
   log(`本地预览 ${join(out, 'preview.html')}`)
+  if (edition.reviews.at(-1)?.hash)
+    await save(out, 'complete.json', { pass: edition.reviews.at(-1)?.pass })
   if (!edition.reviews.at(-1)?.pass)
     throw new Error('审核未通过，请在预览中查看需核对的内容')
 }

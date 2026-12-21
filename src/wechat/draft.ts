@@ -1,5 +1,4 @@
 import type { Client, News } from './api.ts'
-import type { Copy } from './content.ts'
 import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -9,6 +8,8 @@ import { plainText } from '../collect/sources.ts'
 import { blockingIssues, excerpt, reviewedHash, savedArticleSchema, verify } from '../editor/article.ts'
 import { sourceList } from '../editor/compose.ts'
 import { approved } from '../editor/review.ts'
+import { listStructure } from '../render/lists.ts'
+import { imageBytes, media } from '../render/media.ts'
 import { wechat } from './api.ts'
 import { renderContent } from './content.ts'
 import { withTunnel } from './tunnel.ts'
@@ -45,54 +46,53 @@ export async function prepareDraft(dir: string) {
 
   const copy = { article, sources, extra }
   const cover = await readFile(join(dir, 'images/cover.png'))
-  const figure = article.figure
-    ? await readFile(join(dir, 'images/figure.png'))
-    : undefined
-  if (!cover.length || cover.length > 10000000 || (figure && (!figure.length || figure.length >= 1000000)))
+  const items = media(article, sources)
+  const images = await Promise.all(items.map(item => imageBytes(dir, item)))
+  if (!cover.length || cover.length > 10000000 || images.some(img => !img.length || img.length >= 1000000))
     throw new Error('图片大小不符合微信要求')
-  renderContent(copy, figure ? 'images/figure.png' : undefined)
-  return { copy, cover, figure }
+  renderContent(copy, items.map(item => item.file))
+  return { copy, cover, images }
 }
 
-interface Draft {
-  copy: Copy
-  cover: Buffer
-  figure?: Buffer
-}
+type Draft = Awaited<ReturnType<typeof prepareDraft>>
 
 function normalize(html: string) {
   return plainText(html).replace(/\s+/g, '')
 }
 
 // 微信会把 src 改成 data-src，并把图片路径末尾的尺寸从 /0 改成 /640。
-function matchesFigure(html: string, image?: string) {
+function matchesLayout(html: string, sent: string, images: string[]) {
   const tags = html.match(/<img\b[^>]*>/gi) ?? []
-  if (!image)
-    return tags.length === 0
-  const src = tags[0]?.match(/\s(?:data-)?src=["']([^"']+)["']/i)?.[1]
-  if (tags.length !== 1 || !src || !URL.canParse(src))
-    return false
   const key = (url: URL) => url.hostname + url.pathname.replace(/\/\d+$/, '')
-  return key(new URL(src)) === key(new URL(image))
+  try {
+    return JSON.stringify(listStructure(html)) === JSON.stringify(listStructure(sent))
+      && tags.length === images.length && tags.every((tag, i) => {
+      const src = tag.match(/\s(?:data-)?src=["']([^"']+)["']/i)?.[1]
+      return src && key(new URL(src)) === key(new URL(images[i]!))
+    })
+  }
+  catch {
+    return false
+  }
 }
 
 export async function createDraft(api: Client, draft: Draft, dir: string) {
-  const { copy, cover, figure } = draft
+  const { copy, cover, images } = draft
   const { article, sources } = copy
   if (await api.find(article.title))
     throw new Error('微信已有同名草稿，未新建或覆盖')
   const receipt = join(dir, 'wechat.json')
   if (existsSync(receipt))
     throw new Error('此目录可能已投递，请核对草稿箱和 wechat.json')
-  const image = figure
-    ? await api.figure(figure)
-    : undefined
+  const urls: string[] = []
+  for (const bytes of images)
+    urls.push(await api.figure(bytes))
   const news: News = {
     title: article.title,
     author: savedArticleSchema.parse(article).author,
     digest: article.summary,
     content_source_url: sources[0]!.url,
-    content: renderContent(copy, image),
+    content: renderContent(copy, urls),
     thumb_media_id: await api.cover(cover)
   }
   // 请求结果不明时保留本地标记。再次执行仍先查微信，禁止盲目重发。
@@ -106,7 +106,7 @@ export async function createDraft(api: Client, draft: Draft, dir: string) {
   const item = result[0]
   if (!item || result.length !== 1 || item.title !== news.title || item.author !== news.author
     || item.thumb_media_id !== news.thumb_media_id || normalize(item.content) !== normalize(news.content)
-    || item.content_source_url !== news.content_source_url || !matchesFigure(item.content, image)) {
+    || item.content_source_url !== news.content_source_url || !matchesLayout(item.content, news.content, urls)) {
     throw new Error('微信草稿已创建，回读与本地不一致，请到草稿箱核对，勿重复投递')
   }
   await writeFile(receipt, record('verified'))

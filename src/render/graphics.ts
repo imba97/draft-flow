@@ -6,6 +6,7 @@ import { Resvg } from '@resvg/resvg-js'
 import sharp from 'sharp'
 import { coverSvg, coverTemplate } from './cover.ts'
 import { diagram } from './diagram.ts'
+import { figureName, figures } from './media.ts'
 import { family } from './svg.ts'
 
 export { coverSvg } from './cover.ts'
@@ -33,15 +34,13 @@ export async function graphics(article: Article, out: string) {
     template: template.file,
     reason: `使用${template.name}底图，只叠加稿件中的封面文字。`
   }
-  if (!article.figure)
-    return [cover]
-  const result = diagram(article.figure)
-  return [
-    cover,
-    {
-      ...await exportImage(dir, 'figure', result.svg),
+  const images = await Promise.all(figures(article).map(async (figure, index) => {
+    const result = diagram(figure)
+    return {
+      ...await exportImage(dir, figureName(index), result.svg),
       adapter: result.name,
       reason: result.reason
     }
-  ]
+  }))
+  return [cover, ...images]
 }

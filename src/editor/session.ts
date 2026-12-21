@@ -1,0 +1,88 @@
+import type { TextCaller } from '@ci-kit/roundtable'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+export async function save(out: string, file: string, value: unknown) {
+  const path = join(out, file)
+  await writeFile(`${path}.tmp`, `${JSON.stringify(value, null, 2)}\n`)
+  await rename(`${path}.tmp`, path)
+}
+
+export async function read(out: string, file: string) {
+  return JSON.parse(await readFile(join(out, file), 'utf8'))
+}
+
+interface Metrics {
+  calls: number
+  failedCalls: number
+  inputTokens: number
+  outputTokens: number
+  elapsedMs: number
+  stages: { name: string, ok: boolean, duration: number, calls: number, warnings?: string[] }[]
+}
+
+export async function journal(out: string, model: TextCaller, log: (message: string) => void, warnings: string[]) {
+  const dir = join(out, 'checkpoints')
+  await mkdir(dir, { recursive: true })
+  const metrics: Metrics = existsSync(join(out, 'metrics.json'))
+    ? await read(out, 'metrics.json')
+    : {
+        calls: 0,
+        failedCalls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        elapsedMs: 0,
+        stages: []
+      }
+  const call: TextCaller = async (options) => {
+    metrics.calls++
+    try {
+      const result = await model(options)
+      metrics.inputTokens += result.usage?.input ?? 0
+      metrics.outputTokens += result.usage?.output ?? 0
+      return result
+    }
+    catch (error) {
+      metrics.failedCalls++
+      throw error
+    }
+  }
+
+  async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
+    const file = `${name}.json`
+    if (existsSync(join(dir, file))) {
+      const prior = metrics.stages.find(s => s.name === name && s.ok)
+      warnings.push(...(prior?.warnings ?? []))
+      log(`复用已完成阶段 · ${name}`)
+      return read(dir, file)
+    }
+    const warningCount = warnings.length
+    const start = Date.now()
+    const before = metrics.calls
+    let ok = false
+    try {
+      const result = await run()
+      await save(dir, file, result)
+      ok = true
+      return result
+    }
+    finally {
+      const duration = Date.now() - start
+      metrics.elapsedMs += duration
+      metrics.stages.push({
+        name,
+        ok,
+        duration,
+        calls: metrics.calls - before,
+        warnings: warnings.length > warningCount
+          ? warnings.slice(warningCount)
+          : undefined
+      })
+      await save(out, 'metrics.json', metrics)
+      if (!ok)
+        log(`阶段中断 · ${name}，可使用 --resume 从此处继续`)
+    }
+  }
+  return { step, call, metrics }
+}
