@@ -21,6 +21,24 @@ export function version(c: Candidate) {
   ])
 }
 
+export function reopen(book: Book, candidates: Candidate[]) {
+  for (const t of book.topics) {
+    if (t.status !== 'failed')
+      continue
+    const url = t.failedSource?.url ?? t.link
+    const next = candidates.find(c => link(c) === url)
+    if (!next || (!t.failedSource && t.source === 'manual'))
+      continue
+    const current = version(next)
+    if (current === (t.failedSource?.version ?? t.version))
+      continue
+    t.status = 'pending'
+    if (t.source === 'ai')
+      t.version = current
+    delete t.failedSource
+  }
+}
+
 export function changed(book: Book, candidates: Candidate[]) {
   return candidates.filter(c => c.repo !== base && c.repo !== `${base}.git` && book.state.seen[hash(link(c))] !== version(c)).slice(0, 40)
 }
@@ -59,6 +77,7 @@ export async function discover(call: TextCaller, book: Book, candidates: Candida
       angle: sentence
     })).max(5)
   }))
+  reopen(book, updates)
   for (const c of updates) book.state.seen[hash(link(c))] = version(c)
   for (const idea of result.ideas) {
     const c = updates[idea.index]!
@@ -96,7 +115,7 @@ export async function organize(call: TextCaller, book: Book) {
 }
 
 export async function choices(call: TextCaller, book: Book, materials: Candidate[], explicit: boolean) {
-  const options: { t?: Topic, c: Candidate }[] = []
+  const options: { t?: Topic, c: Candidate, original?: Candidate }[] = []
   if (explicit) {
     for (const c of materials) options.push({ c })
     return options
@@ -126,11 +145,13 @@ export async function choices(call: TextCaller, book: Book, materials: Candidate
     if (c) {
       options.push({
         t,
+        original: c,
         c: {
           ...c,
           summary: [
             t.title,
             t.angle,
+            t.feedback,
             t.idea?.slice(0, 450),
             c.summary
           ].filter(Boolean).join(' · ')

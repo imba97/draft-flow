@@ -1,27 +1,8 @@
 import type { Client } from '../wechat/api.ts'
-import type { prepareDraft } from '../wechat/draft.ts'
 import type { Book, State } from './data.ts'
-import { plainText } from '../collect/sources.ts'
-import { codeStructure } from '../render/code.ts'
-import { listStructure } from '../render/lists.ts'
-import { renderContent } from '../wechat/content.ts'
-import { hash } from './data.ts'
+import { newsSignature, signature } from '../wechat/signature.ts'
 
-export function signature(title: string, author: string, source: string, html: string) {
-  return hash([
-    title,
-    author,
-    source,
-    plainText(html).replace(/\s+/g, ''),
-    listStructure(html),
-    ...codeStructure(html),
-    html.match(/<img\b/gi)?.length ?? 0
-  ])
-}
-
-export function draftSignature({ copy, images }: Awaited<ReturnType<typeof prepareDraft>>) {
-  return signature(copy.article.title, copy.article.author, copy.sources[0]!.url, renderContent(copy, images.map(() => 'image')))
-}
+export { signature } from '../wechat/signature.ts'
 
 export async function reconcile(api: Client, pending: NonNullable<State['pending']>) {
   const id = await api.find(pending.article.title)
@@ -29,7 +10,11 @@ export async function reconcile(api: Client, pending: NonNullable<State['pending
     return false
   const items = await api.read(id)
   const a = items[0]
-  return !!a && items.length === 1 && signature(a.title, a.author, a.content_source_url ?? '', a.content) === pending.signature
+  if (!a || items.length !== 1)
+    return false
+  if (pending.mediaVerified)
+    return newsSignature(a) === pending.signature
+  return !/<img\b/i.test(a.content) && signature(a.title, a.author, a.content_source_url ?? '', a.content) === pending.signature
 }
 
 export function settle(book: Book, run: string, status: 'verified' | 'resume' | 'failed' | 'unknown', permanent = false) {

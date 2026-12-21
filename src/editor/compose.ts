@@ -19,6 +19,8 @@ import { confirmed, phases } from './review.ts'
 import { journal, read, save } from './session.ts'
 import { describe, writeBody } from './write.ts'
 
+export class InsufficientMaterial extends Error {}
+
 export interface Options {
   topic?: string
   instruction?: string
@@ -212,7 +214,7 @@ export async function compose(session: Session, options: Options) {
     }
     await save(out, 'outline.json', plan)
     if (plan.gap)
-      throw new Error(`材料不足，暂缓创作 · ${plan.gap}`)
+      throw new InsufficientMaterial(`材料不足，暂缓创作 · ${plan.gap}`)
     log(`${plan.genre} · 目标 ${plan.target.join('～')} 字 · ${plan.sections.length} 段大纲`)
     draft = await write('draft')
   }

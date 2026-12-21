@@ -4,6 +4,8 @@ import { request } from 'node:https'
 import { z } from 'zod'
 import { config, host } from './tunnel.ts'
 
+export class WechatRejection extends Error {}
+
 type Endpoint = 'stable_token' | 'draft/batchget' | 'draft/get' | 'draft/add' | 'material/add_material' | 'media/uploadimg'
 
 async function post(agent: Agent, endpoint: Endpoint, data: object, token?: string) {
@@ -52,7 +54,7 @@ async function post(agent: Agent, endpoint: Endpoint, data: object, token?: stri
     throw new Error(`微信 ${endpoint} 返回了无效响应`)
   }
   if (typeof result?.errcode === 'number' && result.errcode !== 0)
-    throw new Error(`微信 ${endpoint} 错误码 ${result.errcode}`)
+    throw new WechatRejection(`微信 ${endpoint} 错误码 ${result.errcode}`)
   return result as unknown
 }
 

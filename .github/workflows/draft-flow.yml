@@ -10,11 +10,11 @@ on:
       mode:
         description: 任务
         type: choice
-        options: [create, issues, discover, organize, resume]
+        options: [create, issues, discover, organize, resume, release, confirm-empty]
         default: create
         required: true
       topic:
-        description: 选填项目名、博客编号或公开 GitHub 仓库链接，留空自动选题
+        description: 创作填项目名、博客编号或仓库链接，补发填 DF 编号，确认缺稿填 DF 编号/原运行编号
         type: string
       instruction:
         description: 本次写作要求，仅填写可公开的内容

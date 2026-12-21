@@ -5,13 +5,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { signature } from '../src/automation/delivery.ts'
+import { reconcile, signature } from '../src/automation/delivery.ts'
 import { reviewedHash, savedArticleSchema } from '../src/editor/article.ts'
 import { save, sourceList } from '../src/editor/compose.ts'
 import { codeStructure } from '../src/render/code.ts'
 import { listStructure } from '../src/render/lists.ts'
+import { WechatRejection } from '../src/wechat/api.ts'
 import { renderContent } from '../src/wechat/content.ts'
-import { createDraft, prepareDraft } from '../src/wechat/draft.ts'
+import { createDraft, prepareDraft, submitDraft, uploadDraft } from '../src/wechat/draft.ts'
+import { newsSignature } from '../src/wechat/signature.ts'
 
 const article = savedArticleSchema.parse({
   title: '测试面板',
@@ -337,4 +339,53 @@ it('原图与两张技术图按正文顺序读取上传、逐一核对，原图�
   expect(sent.content).toMatch(/figure\/0.*source\/0.*second\/0/s)
   await writeFile(join(dir, 'images/P1.png'), 'modified')
   await expect(prepareDraft(dir)).rejects.toThrow('原图内容已变化')
+})
+
+it('失败后仅续传剩余素材，明确拒绝后可复用已经上传的封面', async () => {
+  const draft = await prepareDraft(dir)
+  const urls: string[] = []
+  vi.mocked(api.cover).mockRejectedValueOnce(new Error('断开'))
+  await expect(uploadDraft(api, draft, dir, urls)).rejects.toThrow()
+  const news = await uploadDraft(api, draft, dir, urls)
+  expect(api.figure).toHaveBeenCalledOnce()
+  vi.mocked(api.add).mockRejectedValueOnce(new WechatRejection('拒绝'))
+  await expect(submitDraft(api, news, dir)).rejects.toThrow()
+  await submitDraft(api, news, dir)
+  expect(api.cover).toHaveBeenCalledTimes(2)
+})
+it('补记也核对封面和正文图地址，允许正常的尺寸改写', async () => {
+  await createDraft(api, await prepareDraft(dir), dir)
+  const pending = {
+    article: {
+      id: 'DF-001',
+      topicId: 'TP-001',
+      title: sent.title,
+      project: 'demo',
+      angle: 'demo',
+      draftedAt: '2026-10-01',
+      links: []
+    },
+    signature: newsSignature(sent),
+    mediaVerified: true as const,
+    run: '21'
+  }
+  api.find = async () => 'a'
+  api.read = async () => [
+    {
+      ...sent,
+      content: sent.content.replace('/demo/0', '/demo/640')
+    }
+  ]
+  expect(await reconcile(api, pending)).toBe(true)
+  api.read = async () => [
+    { ...sent, thumb_media_id: 'other' }
+  ]
+  expect(await reconcile(api, pending)).toBe(false)
+  api.read = async () => [
+    {
+      ...sent,
+      content: sent.content.replace('/demo/0', '/other/0')
+    }
+  ]
+  expect(await reconcile(api, pending)).toBe(false)
 })

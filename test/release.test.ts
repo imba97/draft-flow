@@ -2,7 +2,7 @@ import type { Book } from '../src/automation/data.ts'
 import type { Edition } from '../src/editor/compose.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { publish } from '../src/automation/publish.ts'
-import { creationNotes, releaseRecord } from '../src/automation/release.ts'
+import { creationNotes, findRelease, releaseRecord, rememberRelease } from '../src/automation/release.ts'
 
 const pending = {
   article: {
@@ -207,4 +207,15 @@ describe('发布 GitHub Release 写入', () => {
     await expect(publish({ ...receipt, tag_name: 'main' }, 'test', service.fetcher)).rejects.toThrow('记录不完整')
     expect(service.writes).toEqual([])
   })
+})
+
+it('台账写入后可以按稿件或运行编号补发且不重复缓存', () => {
+  const copy = structuredClone(book)
+  rememberRelease(copy, receipt)
+  rememberRelease(copy, receipt)
+  expect(copy.state.recentReleases).toHaveLength(1)
+  expect(findRelease(copy, pending.run)).toEqual(receipt)
+  expect(findRelease(copy, pending.article.id)).toEqual(receipt)
+  copy.articles = []
+  expect(findRelease(copy, pending.article.id)).toBeUndefined()
 })

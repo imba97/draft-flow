@@ -1,13 +1,13 @@
 import type { Article, EvidenceSource } from '../editor/article.ts'
 import type { Line } from '../editor/desk.ts'
 import { Buffer } from 'node:buffer'
-import MarkdownIt from 'markdown-it'
 import { publicSources } from '../collect/research.ts'
 import { escapeText as esc } from '../render/graphics.ts'
 import { compactLists, listStructure } from '../render/lists.ts'
+import { articleMarkdown } from '../render/markdown.ts'
 import { media, renderParts } from '../render/media.ts'
 
-const md = new MarkdownIt({ html: false }).disable(['image', 'link', 'autolink'])
+const md = articleMarkdown()
 const styles: Record<string, string> = {
   p: 'margin:0 0 18px;line-height:1.85;',
   h2: 'font-size:19px;font-weight:bold;margin:32px 0 16px;color:#12675e;',
@@ -19,19 +19,6 @@ const styles: Record<string, string> = {
 
 md.renderer.rules.code_inline = (tokens, i) =>
   `<code style="font-family:monospace;background:#eef5f3;padding:2px 4px;color:#12675e;word-break:break-all;">${esc(tokens[i]!.content)}</code>`
-
-// 保留代码里的空行和缩进。Markdown 解析器补在块末的一个换行无需显示。
-md.renderer.rules.code_block = (tokens, i) => {
-  const token = tokens[i]!
-  const language = token.info.trim().split(/\s+/)[0]
-  const attr = language
-    ? ` class="language-${esc(language)}"`
-    : ''
-  const lines = token.content.replace(/\n$/, '').split('\n').map(line =>
-    md.utils.escapeHtml(line.replaceAll('\t', '    ')).replace(/^ +| {2,}/g, spaces => '&nbsp;'.repeat(spaces.length)))
-  return `<pre><code${attr}>${lines.join('<br>')}</code></pre>\n`
-}
-md.renderer.rules.fence = md.renderer.rules.code_block
 
 export interface Copy {
   article: Article

@@ -8,7 +8,9 @@ import { readFileSync } from 'node:fs'
 import MarkdownIt from 'markdown-it'
 import { z } from 'zod'
 import { authorDate, staleTimeIssues } from '../dates.ts'
-import { compactLists, listStructure } from '../render/lists.ts'
+import { safe } from '../public.ts'
+import { listStructure } from '../render/lists.ts'
+import { renderMarkdown } from '../render/markdown.ts'
 import { figures, marker } from '../render/media.ts'
 import { ask } from './model.ts'
 import { measure, preferences, shortfall } from './plan.ts'
@@ -139,7 +141,7 @@ export function layoutIssue(body: string, sources: EvidenceSource[]) {
   if (slots.length - photos.length > 3)
     return '技术图最多三张'
   try {
-    listStructure(compactLists(markdown.render(body)))
+    listStructure(renderMarkdown(body))
   }
   catch {
     return '列表有空项，请补全内容或移除空编号'
@@ -173,7 +175,7 @@ export function blockingIssues(article: Article, sources: EvidenceSource[], extr
     issues.push('分支图需要 1～3 个输入、一个处理节点和 1～3 个输出，至少四项')
   if (hasForbiddenMarkup(article.body))
     issues.push('删除外部图片、HTML 或重复的一级标题')
-  if (/AKLT[A-Z0-9]{12,}|BEGIN [A-Z ]*PRIVATE KEY|sk-[\w-]{20,}|Bearer\s+[\w.-]{15,}/i.test(JSON.stringify([article, extra])))
+  if (!safe(JSON.stringify([article, extra])))
     issues.push('移除可能的凭据')
 
   const ids = new Map(sources.map(s => [s.id, s.body]))

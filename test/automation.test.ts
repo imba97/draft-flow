@@ -6,7 +6,7 @@ import { reconcile, settle, signature } from '../src/automation/delivery.ts'
 import { syncIssues } from '../src/automation/issues.ts'
 import { nextStep } from '../src/automation/job.ts'
 import { base, endpoint } from '../src/automation/repo.ts'
-import { changed, discover, evaluation, organize } from '../src/automation/topics.ts'
+import { changed, discover, evaluation, organize, reopen, version } from '../src/automation/topics.ts'
 
 function empty(): Store {
   const files = new Map<string, string>()
@@ -213,4 +213,28 @@ it('拒绝把凭据写入公开索引', () => {
   })
   expect(() => persist(store, book, 'bad')).toThrow()
   expect(store.files.size).toBe(0)
+})
+
+it('只在失败选题关联的材料更新时恢复原编号和反馈', () => {
+  const book = loadBook(empty())
+  book.topics.push({
+    id: 'TP-001',
+    title: '原题',
+    angle: '角度',
+    source: 'ai',
+    version: version(c),
+    link: c.repo,
+    issueNumbers: [],
+    feedback: '待查证',
+    status: 'failed'
+  })
+  reopen(book, [
+    c,
+    { ...c, repo: base }
+  ])
+  expect(book.topics[0]?.status).toBe('failed')
+  reopen(book, [
+    { ...c, summary: '补充说明' }
+  ])
+  expect(book.topics[0]).toMatchObject({ id: 'TP-001', status: 'pending', feedback: '待查证' })
 })

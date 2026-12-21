@@ -277,6 +277,8 @@ it('手动修稿保留旧稿，首轮退回后复审通过就停止，允许无�
   expect(JSON.parse(await readFile(join(revise, 'article.json'), 'utf8'))).toEqual(article)
   await render(result!, out)
   const page = await readFile(join(out, 'preview.html'), 'utf8')
+  expect(page).toContain('wechat.html')
+  expect(await readFile(join(out, 'wechat.html'), 'utf8')).toContain('延伸阅读')
   expect(page).toContain('imba久期BOT')
   expect(await readFile(join(out, 'article.md'), 'utf8')).toContain('imba久期BOT')
   for (const file of ['draft.json', 'article.json'])

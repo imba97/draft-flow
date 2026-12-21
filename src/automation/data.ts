@@ -1,6 +1,7 @@
 import type { Store } from './repo.ts'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { publicLink, safe } from '../public.ts'
 
 export function hash(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
@@ -8,13 +9,11 @@ export function hash(value: unknown) {
     : v)).digest('hex')
 }
 
-export function safe(text: string) {
-  return !/github_pat_|gh[pousr]_|sk-[\w-]{16}|-----BEGIN |(?:api[_-]?key|password|secret|token)\s*[:=]|https?:\/\/[^\s/]+@|https?:\/\/[^\s?]*\?\S*(?:key|token|sign|auth)=|\0/i.test(text)
-}
+export { safe } from '../public.ts'
 
 const line = z.string().trim().min(1).max(400).regex(/^[^\r\n]+$/).refine(safe)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
-const url = z.string().regex(/^https:\/\/(?:github\.com\/[\w.-]+\/[\w.-]+|imba97\.com\/post\/[\w-]+)\/?$/)
+const url = z.string().regex(publicLink)
 const topicId = z.string().regex(/^TP-\d{3,}$/)
 const topic = z.strictObject({
   id: topicId,
@@ -31,7 +30,8 @@ const topic = z.strictObject({
   version: digest,
   issueNumbers: z.array(z.number().int().positive()).default([]),
   idea: z.string().max(8000).refine(safe).optional(),
-  feedback: line.optional()
+  feedback: line.optional(),
+  failedSource: z.object({ url, version: digest }).optional()
 })
 const article = z.strictObject({
   id: z.string().regex(/^DF-\d{3,}$/),
@@ -46,6 +46,7 @@ const pending = z.strictObject({
   article,
   run: z.string().regex(/^\d+$/),
   sha: z.string().regex(/^[a-f0-9]{40}$/).optional(),
+  mediaVerified: z.literal(true).optional(),
   signature: digest
 })
 const state = z.strictObject({
@@ -56,7 +57,13 @@ const state = z.strictObject({
   paused: z.boolean().default(false),
   lastRun: z.string().optional(),
   lastFailure: z.string().optional(),
-  pending: pending.optional()
+  pending: pending.optional(),
+  recentReleases: z.array(z.strictObject({
+    tag_name: z.string().regex(/^article-\d{4}-\d{2}-\d{2}-df-\d{3,}$/),
+    target_commitish: z.string().regex(/^[a-f0-9]{40}$/),
+    name: z.string().max(255),
+    body: z.string().max(100000)
+  })).max(10).optional()
 })
 export type Topic = z.infer<typeof topic>
 export type ArticleRecord = z.infer<typeof article>

@@ -19,7 +19,7 @@ for ((i=0; i<10; i++)); do
       "$ix" -y env run draft-flow-data --config initx-env.config.ts -- "${task[@]}" ;;
     write)
       "$ix" -y env run ai --config initx-env.config.ts -- "${task[@]}" ;;
-    check|deliver|recover|resume)
+    check|upload|deliver|recover|resume|confirm-empty)
       "$ix" -y env run draft-flow-ssh --config initx-env.config.ts -- \
         "$ix" -y env run wechat-imba97 --config initx-env.config.ts -- "${task[@]}" ;;
     done)

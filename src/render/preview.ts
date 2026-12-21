@@ -1,18 +1,16 @@
 import type { Edition, Meeting } from '../editor/compose.ts'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import MarkdownIt from 'markdown-it'
 import sharp from 'sharp'
 import { publicSources } from '../collect/research.ts'
 import { excerpt, savedArticleSchema } from '../editor/article.ts'
 import { save } from '../editor/compose.ts'
 import { banner } from '../editor/desk.ts'
 import { measure } from '../editor/plan.ts'
+import { renderContent } from '../wechat/content.ts'
 import { escapeText as esc, graphics } from './graphics.ts'
-import { compactLists } from './lists.ts'
+import { renderMarkdown } from './markdown.ts'
 import { imageBytes, marker, media, renderParts } from './media.ts'
-
-const md = new MarkdownIt({ html: false }).disable(['image', 'link', 'autolink'])
 
 function meetingHtml(meeting: Meeting) {
   const lines = meeting.lines.map(({ name, content }) =>
@@ -83,7 +81,11 @@ export async function render(edition: Edition, out: string) {
     ? `<aside><h3>万事屋有话说 · AI 圆桌</h3>${extra.map(l => `<p><b>${esc(l.name)}</b> ${esc(l.content)}</p>`).join('')}</aside>`
     : ''
   const title = esc(article.title)
-  const body = renderParts(article.body, part => compactLists(md.render(part)), (i) => {
+  if (ok) {
+    const content = renderContent({ article, sources, extra }, items.map(item => item.file))
+    await writeFile(join(out, 'wechat.html'), `<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>微信排版 · ${title}</title><body style="max-width:390px;margin:24px auto;">${content}</body></html>`)
+  }
+  const body = renderParts(article.body, renderMarkdown, (i) => {
     const item = items[i]!
     return `<figure><img src="${item.file}" alt="${esc(item.title)}">${item.digest
       ? ''
@@ -96,12 +98,12 @@ export async function render(edition: Edition, out: string) {
     <img loading="lazy" alt="万事屋圆桌 · ci-kit" referrerpolicy="no-referrer" src="${banner}">
     ${meetings.map(meetingHtml).join('')}</section>`
     : ''
-  const draftHtml = `<h3>${esc(draft.title)}</h3>${md.render(draft.body.replace(marker, '（初稿图位）'))}`
+  const draftHtml = `<h3>${esc(draft.title)}</h3>${renderMarkdown(draft.body.replace(marker, '（初稿图位）'))}`
   const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>${title} · draft-flow</title><style>${css}</style></head>
-<body><nav><a href="#article">正文</a>${desk ? '<a href="#desk">万事屋</a>' : ''}<a href="#review">审核</a>
+<body><nav><a href="#article">正文</a>${ok ? '<a href="wechat.html">微信排版</a>' : ''}${desk ? '<a href="#desk">万事屋</a>' : ''}<a href="#review">审核</a>
 <span class="${ok ? '' : 'warning'}">${ok ? '本地预览' : '审核未通过'}</span></nav>
 <main><article id="article">
 <img alt="${esc([...article.cover, article.coverFeature].filter(Boolean).join(' '))}" src="images/cover.png">

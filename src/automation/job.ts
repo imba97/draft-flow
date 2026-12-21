@@ -9,23 +9,22 @@ import { z } from 'zod'
 import { collect } from '../collect/online.ts'
 import { publicSources } from '../collect/research.ts'
 import { authorDate } from '../dates.ts'
-import { compose } from '../editor/compose.ts'
+import { compose, InsufficientMaterial } from '../editor/compose.ts'
 import { createModel } from '../editor/model.ts'
 import { read, save } from '../editor/session.ts'
 import { render } from '../render/preview.ts'
 import { wechat } from '../wechat/api.ts'
-import { deliver, prepareDraft } from '../wechat/draft.ts'
+import { prepareDraft, submitDraft, uploadDraft } from '../wechat/draft.ts'
+import { newsSignature } from '../wechat/signature.ts'
 import { withTunnel } from '../wechat/tunnel.ts'
 import { hash, loadBook, nextId, persist } from './data.ts'
-import { configurationError, draftSignature, reconcile, settle } from './delivery.ts'
+import { configurationError, reconcile, settle } from './delivery.ts'
 import { syncIssues } from './issues.ts'
-import { creationNotes, releaseRecord } from './release.ts'
+import { creationNotes, findRelease, releaseRecord, rememberRelease } from './release.ts'
 import { withStore } from './repo.ts'
-import { changed, choices, discover, evaluation, link, organize, pool, version } from './topics.ts'
+import { report } from './summary.ts'
 
-function report(...args: unknown[]) {
-  process.stdout.write(`${args.join(' ')}\n`)
-}
+import { changed, choices, discover, evaluation, link, organize, pool, version } from './topics.ts'
 
 const dir = '.state'
 const out = `${dir}/draft`
@@ -35,6 +34,8 @@ const modeSchema = z.enum([
   'discover',
   'organize',
   'resume',
+  'release',
+  'confirm-empty',
   'init'
 ])
 type Mode = z.infer<typeof modeSchema>
@@ -81,6 +82,22 @@ async function prepare(store: Store) {
   const book = loadBook(store)
   const topic = process.env.DRAFT_TOPIC?.trim()
   const scheduled = process.env.GITHUB_EVENT_NAME === 'schedule'
+  report('任务', mode, '运行编号', run)
+  if (mode === 'release' || (mode === 'create' && (book.state.lastRun === run || findRelease(book, run)))) {
+    const prior = findRelease(book, mode === 'release'
+      ? topic ?? ''
+      : run)
+    if (!prior && mode === 'release')
+      throw new Error('找不到可补发的创作记录')
+    if (prior)
+      await save(dir, 'release.json', prior)
+    return route('done')
+  }
+  if (mode === 'confirm-empty') {
+    const pending = book.state.pending
+    if (scheduled || !pending || topic !== `${pending.article.id}/${pending.run}`)
+      throw new Error('待核对编号不匹配')
+  }
   if (mode === 'init' || mode === 'issues') {
     if (mode === 'init')
       persist(store, book, 'chore: initialize draft flow records')
@@ -94,7 +111,9 @@ async function prepare(store: Store) {
     candidates = result.candidates
     report('公开素材', candidates.length, '来源警告', result.warnings.length)
   }
-  const step = nextStep(book, mode, run, scheduled, explicit, candidates)
+  const step = mode === 'confirm-empty'
+    ? mode
+    : nextStep(book, mode, run, scheduled, explicit, candidates)
   if (step === 'done')
     report('跳过本次任务，无需调用 AI')
   await save(dir, 'plan.json', {
@@ -120,8 +139,12 @@ async function write() {
     await organize(call, book)
     return done('save')
   }
-  if (!explicit)
+  if (!explicit) {
+    const count = book.topics.length
+    report('素材变动', changed(book, candidates).length)
     await discover(call, book, candidates)
+    report('新增选题', book.topics.length - count)
+  }
   if (mode === 'discover')
     return done('save')
   const options = await choices(call, book, candidates, explicit)
@@ -147,20 +170,29 @@ async function write() {
     history: book.articles.slice(-50).map(({ title, angle }) => ({ title, angle }))
   }
   const config = { roundtable: process.env.DRAFT_ROUNDTABLE !== 'false', instruction: process.env.DRAFT_INSTRUCTION?.trim() || undefined }
-  let edition = await compose(input, config)
+  let edition
+  let insufficient = false
+  try {
+    edition = await compose(input, config)
+  }
+  catch (error) {
+    if (!(error instanceof InsufficientMaterial))
+      throw error
+    insufficient = true
+  }
   if (edition && !edition.reviews.at(-1)?.hash) {
     report('复用检查点，重试未完成的阶段')
     edition = await compose(input, config)
   }
-  if (!edition) {
+  if (!edition && !insufficient) {
     book.state.evaluated = evaluation(book)
     return done('save')
   }
-  const verdict = edition.reviews.at(-1)
-  if (!verdict?.hash)
+  const verdict = edition?.reviews.at(-1)
+  if (edition && !verdict?.hash)
     throw new Error('审核中断')
   const selected = await read(out, 'selection.json')
-  const { c, t } = options[selected.index]!
+  const { c, t, original } = options[selected.index]!
   let target: Topic
   if (t) {
     target = t
@@ -178,9 +210,19 @@ async function write() {
     }
     book.topics.push(target)
   }
-  if (!verdict.pass) {
+  if (!edition || !verdict?.pass) {
     target.status = 'failed'
-    target.feedback = '未通过审核，待相关资料变化后重新核对关键事实和操作步骤。'
+    const material = original ?? c
+    target.failedSource = {
+      url: link(material),
+      version: version(material)
+    }
+    target.feedback = insufficient || verdict?.coreGap
+      ? '核心材料不足，补充原始文档或实际用例后再核实。'
+      : verdict?.issues.some(i => /图|箭头/.test(i.target))
+        ? '配图未通过核对，检查图中各步骤与原文的对应关系。'
+        : '关键事实未通过审核，补查版本、前提和操作步骤。'
+    report(target.id, target.feedback, '等待相关素材更新')
     return done('rejected')
   }
   await render(edition, out)
@@ -191,7 +233,7 @@ async function write() {
   book.state.pending = {
     run: task.run,
     sha: process.env.GITHUB_SHA,
-    signature: draftSignature(draft),
+    signature: hash(null),
     article: {
       id: nextId(book.articles, 'DF'),
       topicId: target.id,
@@ -202,7 +244,7 @@ async function write() {
       links: publicSources(draft.copy.sources).map(s => s.url)
     }
   }
-  // 公开说明只暂存在本次工作目录，不写入数据仓库或运行日志。
+  report('选题', target.id, '圆桌发言', edition.meetings.flatMap(m => m.lines).length, '条')
   task.notes = creationNotes(edition, {
     model: process.env.AI_TEXT_MODEL,
     reason: selected.reason,
@@ -211,13 +253,15 @@ async function write() {
   })
   const { metrics } = edition
   report('审核通过，轮数', edition.reviews.length, '正文配图', draft.images.length, '已统计 Token', metrics.inputTokens + metrics.outputTokens)
-  return done('reserve')
+  return done('upload')
 }
 
 async function sync(store: Store, action: string) {
   const task = await plan()
   if (task.before !== snapshot(store))
     throw new Error('远程台账已变化，停止并重新核对')
+  if (action === 'reserve' && !task.book.state.pending?.mediaVerified)
+    throw new Error('缺少素材校验值')
   persist(store, task.book, action === 'reserve'
     ? 'chore: reserve draft delivery'
     : 'chore: update topic pool')
@@ -232,32 +276,55 @@ async function sync(store: Store, action: string) {
 }
 
 async function wx(action: string) {
-  const { book } = await plan()
+  const task = await plan()
+  const { book } = task
+  const urls: string[] = []
   let result = 'failed'
   let permanent = false
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      if (action === 'deliver') {
-        await deliver(out)
-        result = 'verified'
-      }
-      else {
-        result = await withTunnel(async (agent) => {
-          const api = await wechat(agent)
-          if (action === 'recover') {
-            return await reconcile(api, book.state.pending!)
-              ? 'verified'
-              : 'unknown'
-          }
-          await api.find('')
-          return action === 'resume'
-            ? 'resume'
-            : 'checked'
-        })
-      }
+      result = await withTunnel(async (agent) => {
+        const api = await wechat(agent)
+        const pending = book.state.pending
+        if (action === 'confirm-empty') {
+          if (!pending || await api.find(pending.article.title))
+            throw new Error('无法确认草稿不存在')
+          return 'absent'
+        }
+        if (action === 'upload' && pending) {
+          const news = await uploadDraft(api, await prepareDraft(out), out, urls)
+          await save(dir, 'news.json', news)
+          pending.signature = newsSignature(news)
+          pending.mediaVerified = true
+          await save(dir, 'plan.json', task)
+          return 'uploaded'
+        }
+        if (action === 'deliver' && pending?.mediaVerified) {
+          const news = await read(dir, 'news.json')
+          if (newsSignature(news) !== pending.signature)
+            throw new Error('待投递内容已变化')
+          if (await api.find(news.title))
+            return 'unknown'
+          await submitDraft(api, news, out)
+          return 'verified'
+        }
+        if (action === 'recover') {
+          return await reconcile(api, book.state.pending!)
+            ? 'verified'
+            : 'unknown'
+        }
+        if (action !== 'check' && action !== 'resume')
+          throw new Error('无效投递状态')
+        await api.find('')
+        return action === 'resume'
+          ? 'resume'
+          : 'checked'
+      })
       break
     }
     catch (error) {
+      if (action === 'confirm-empty')
+        throw error
       permanent = configurationError(error)
       if (action === 'recover' || existsSync(`${out}/wechat.json`)) {
         result = 'unknown'
@@ -269,6 +336,14 @@ async function wx(action: string) {
     }
   }
   report('微信阶段', action, result)
+  if (result === 'uploaded')
+    return route('reserve')
+  if (action === 'upload') {
+    delete book.state.pending
+    await save(dir, 'plan.json', task)
+  }
+  if (result === 'unknown')
+    report('请核对草稿箱，禁止重发。确认缺稿后可用 confirm-empty', book.state.pending?.article.id, book.state.pending?.run)
   if (result === 'checked')
     return route('write')
   await save(dir, 'outcome.json', { result, permanent })
@@ -282,14 +357,24 @@ async function finish(store: Store) {
   if (hash(book.state.pending ?? null) !== hash(task.book.state.pending ?? null))
     throw new Error('投递记录已变化')
   const pending = book.state.pending
-  settle(book, task.run, result, permanent)
+  if (result === 'absent' && task.mode === 'confirm-empty') {
+    delete book.state.pending
+    report('已解除待核对状态，未重新投递')
+  }
+  else {
+    settle(book, task.run, result, permanent)
+  }
+  if (result === 'verified' && pending?.sha) {
+    const record = releaseRecord(book, pending, task.notes)
+    rememberRelease(book, record)
+    await save(dir, 'release.json', record)
+  }
   persist(store, book, result === 'verified'
     ? 'chore: record verified draft'
     : 'chore: update delivery status')
-  if (result === 'verified' && pending?.sha)
-    await save(dir, 'release.json', releaseRecord(book, pending, task.notes))
+
   report('台账条目', book.articles.length, '待选', pool(book).length, '暂停', book.state.paused)
-  await route(['verified', 'resume'].includes(result)
+  await route(['verified', 'resume', 'absent'].includes(result)
     ? 'done'
     : 'blocked')
 }
@@ -299,7 +384,7 @@ export async function job(action: string) {
     case 'prepare':return withStore(prepare)
     case 'write':return write()
     case 'save': case 'reserve':case 'rejected':return withStore(s => sync(s, action))
-    case 'check':case 'resume':case 'recover':case 'deliver':return wx(action)
+    case 'confirm-empty':case 'upload':case 'check':case 'resume':case 'recover':case 'deliver':return wx(action)
     case 'settle':return withStore(finish)
     default:throw new Error('未知任务')
   }

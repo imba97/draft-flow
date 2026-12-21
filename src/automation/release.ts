@@ -2,8 +2,8 @@ import type { Edition } from '../editor/compose.ts'
 import type { Book, State } from './data.ts'
 import { banner } from '../editor/desk.ts'
 import { measure } from '../editor/plan.ts'
+import { publicLink, safe } from '../public.ts'
 import { figures, media } from '../render/media.ts'
-import { safe } from './data.ts'
 import { base } from './repo.ts'
 
 const project = 'https://github.com/imba97/draft-flow'
@@ -83,7 +83,7 @@ export function creationNotes(edition: Edition, options: { model?: string, reaso
     ...diagrams.flatMap(f => f.sources)
   ])
   const refs = sources.filter(s => used.has(s.id) || s.photos?.some(p => photosUsed.has(p.digest)))
-    .filter(s => /^https:\/\/(?:github\.com\/[\w.-]+\/[\w.-]+|imba97\.com\/post\/[\w-]+)\/?$/.test(s.url))
+    .filter(s => publicLink.test(s.url))
   lines.push('', '## 本文引用的公开资料', '')
   for (const ref of refs) {
     lines.push(`- [${text(ref.title)}](${ref.url})${ref.publishedOn
@@ -123,4 +123,22 @@ export function releaseRecord(book: Book, pending: NonNullable<State['pending']>
     name: `${a.draftedAt} 《${plain(a.title)}》`,
     body
   }
+}
+
+// 只缓存已核实入稿的公开记录，供上传附件前中断或附件过期后单独补发。
+export function rememberRelease(book: Book, receipt: ReturnType<typeof releaseRecord>) {
+  book.state.recentReleases = [
+    receipt,
+    ...(book.state.recentReleases ?? []).filter(r => r.tag_name !== receipt.tag_name)
+  ].slice(0, 10)
+}
+
+export function findRelease(book: Book, key: string) {
+  return book.state.recentReleases?.find((r) => {
+    const match = /^<!-- draft-flow (DF-\d{3,}) (\d+) -->\n/.exec(r.body)
+    if (!match || ![match[1], match[2]].includes(key))
+      return false
+    const entry = book.articles.find(a => a.id === match[1])
+    return entry && r.tag_name === `article-${entry.draftedAt}-${entry.id.toLowerCase()}`
+  })
 }

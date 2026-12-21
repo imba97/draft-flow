@@ -1,12 +1,18 @@
 import type { Candidate, Source } from './sources.ts'
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
+import { safe } from '../public.ts'
 import { readmeLinks } from './photos.ts'
 import { blogEntries, githubEntries, plainText, projectEntries, shortlist } from './sources.ts'
 
 export function redact(text: string) {
   return text
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '')
+    .split('\n')
+    .map(line => safe(line)
+      ? line
+      : '')
+    .join('\n')
     .replace(/^.*(?:secret|_TOKEN|api[_-]?key|password|\.env\b|@[\w-]+\.\w|^[A-Z_]{4,}=|AKLT[A-Z0-9]{12}|sk-[\w-]{20}|Bearer\s+[\w.-]{15}).*$/gim, '')
     .replace(/\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b/g, '[地址]')
     .trim()
