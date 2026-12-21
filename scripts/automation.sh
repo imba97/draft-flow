@@ -22,7 +22,12 @@ for ((i=0; i<10; i++)); do
     check|deliver|recover|resume)
       "$ix" -y env run draft-flow-ssh --config initx-env.config.ts -- \
         "$ix" -y env run wechat-imba97 --config initx-env.config.ts -- "${task[@]}" ;;
-    done) exit 0 ;;
+    done)
+      if [[ -f .state/release.json ]]; then
+        cp .state/release.json "${RUNNER_TEMP}/draft-flow-release.json"
+        echo "release=true" >> "$GITHUB_OUTPUT"
+      fi
+      exit 0 ;;
     blocked) echo '审核未通过或微信投递未核实，已停止' >&2; exit 1 ;;
     *) exit 1 ;;
   esac

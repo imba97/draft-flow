@@ -45,6 +45,7 @@ const article = z.strictObject({
 const pending = z.strictObject({
   article,
   run: z.string().regex(/^\d+$/),
+  sha: z.string().regex(/^[a-f0-9]{40}$/).optional(),
   signature: digest
 })
 const state = z.strictObject({

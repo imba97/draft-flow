@@ -19,6 +19,7 @@ import { withTunnel } from '../wechat/tunnel.ts'
 import { hash, loadBook, nextId, persist } from './data.ts'
 import { configurationError, draftSignature, reconcile, settle } from './delivery.ts'
 import { syncIssues } from './issues.ts'
+import { creationNotes, releaseRecord } from './release.ts'
 import { withStore } from './repo.ts'
 import { changed, choices, discover, evaluation, link, organize, pool, version } from './topics.ts'
 
@@ -44,6 +45,7 @@ interface Plan {
   before: string
   explicit: boolean
   candidates: Candidate[]
+  notes?: string
 }
 const route = async (step: string) => writeFile(`${dir}/next`, step)
 const snapshot = (store: Store) => hash([...store.files].sort(([a], [b]) => a.localeCompare(b)))
@@ -188,6 +190,7 @@ async function write() {
     throw new Error('台账已有同名稿件')
   book.state.pending = {
     run: task.run,
+    sha: process.env.GITHUB_SHA,
     signature: draftSignature(draft),
     article: {
       id: nextId(book.articles, 'DF'),
@@ -199,6 +202,13 @@ async function write() {
       links: publicSources(draft.copy.sources).map(s => s.url)
     }
   }
+  // 公开说明只暂存在本次工作目录，不写入数据仓库或运行日志。
+  task.notes = creationNotes(edition, {
+    model: process.env.AI_TEXT_MODEL,
+    reason: selected.reason,
+    draft: (await read(out, 'draft.json')).body,
+    roundtable: config.roundtable
+  })
   const { metrics } = edition
   report('审核通过，轮数', edition.reviews.length, '正文配图', draft.images.length, '已统计 Token', metrics.inputTokens + metrics.outputTokens)
   return done('reserve')
@@ -271,10 +281,13 @@ async function finish(store: Store) {
   const { result, permanent } = await read(dir, 'outcome.json')
   if (hash(book.state.pending ?? null) !== hash(task.book.state.pending ?? null))
     throw new Error('投递记录已变化')
+  const pending = book.state.pending
   settle(book, task.run, result, permanent)
   persist(store, book, result === 'verified'
     ? 'chore: record verified draft'
     : 'chore: update delivery status')
+  if (result === 'verified' && pending?.sha)
+    await save(dir, 'release.json', releaseRecord(book, pending, task.notes))
   report('台账条目', book.articles.length, '待选', pool(book).length, '暂停', book.state.paused)
   await route(['verified', 'resume'].includes(result)
     ? 'done'
