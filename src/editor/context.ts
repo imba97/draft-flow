@@ -2,7 +2,7 @@ import type { EvidenceSource } from './article.ts'
 import MarkdownIt from 'markdown-it'
 
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' })
-function terms(text: string) {
+export function terms(text: string) {
   return new Set(Array.from(segmenter.segment(text.toLowerCase()))
     .filter(s => s.isWordLike && s.segment.length >= 2)
     .map(s => s.segment))
@@ -37,10 +37,26 @@ function fragments(body: string) {
 // 只在模型输入中裁短，保留原文顺序、编号、日期及原图索引。独立审核始终读取完整来源。
 export function relevant(sources: EvidenceSource[], subject: string, budget: number) {
   const keys = terms(subject)
+  if (!sources.length)
+    return []
   const share = Math.floor(budget / sources.length)
-  return sources.map(({ id, title, body, publishedOn, photos }) => {
-    const blocks = fragments(body)
-    const ranked = blocks.map((text, index) => {
+  const selected = sources.map(() => new Map<number, string>())
+  const spare: { text: string, index: number, score: number, source: number }[] = []
+  let remaining = budget
+  function take(source: number, index: number, text: string) {
+    const kept = selected[source]!
+    const cost = text.length + Number(kept.size > 0)
+    if (cost > remaining)
+      return
+    kept.set(index, text)
+    remaining -= cost
+  }
+  sources.forEach(({ body }, source) => {
+    if (body.length <= share) {
+      take(source, 0, body)
+      return
+    }
+    const ranked = fragments(body).map((text, index) => {
       let score = index === 0
         ? 1
         : 0
@@ -53,23 +69,22 @@ export function relevant(sources: EvidenceSource[], subject: string, budget: num
       }
       if (/^(?:\x60{3}|~{3})/.test(text))
         score += 3
-      return { text, index, score }
+      return { text, index, score, source }
     }).sort((a, b) => b.score - a.score)
-    let remaining = share
-    const kept = ranked.filter(({ text }) => {
-      if (remaining < text.length + 1)
-        return false
-      remaining -= text.length + 1
-      return true
-    }).sort((a, b) => a.index - b.index)
-    return {
-      id,
-      title,
-      publishedOn,
-      photos: photos?.map(({ id, title }) => ({ id, title })),
-      body: body.length <= share
-        ? body
-        : kept.map(b => b.text.trim()).join('\n')
+    const before = remaining
+    for (const part of ranked) {
+      if (before - remaining + part.text.length + Number(selected[source]!.size > 0) <= share)
+        take(source, part.index, part.text)
+      else spare.push(part)
     }
   })
+  for (const part of spare.sort((a, b) => b.score - a.score))
+    take(part.source, part.index, part.text)
+  return sources.map(({ id, title, publishedOn, photos }, i) => ({
+    id,
+    title,
+    publishedOn,
+    photos: photos?.map(({ id, title }) => ({ id, title })),
+    body: Array.from(selected[i]!).sort(([a], [b]) => a - b).map(([,text]) => text).join('\n')
+  }))
 }

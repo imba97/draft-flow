@@ -6,7 +6,7 @@ import { reconcile, settle, signature } from '../src/automation/delivery.ts'
 import { syncIssues } from '../src/automation/issues.ts'
 import { nextStep } from '../src/automation/job.ts'
 import { base, endpoint } from '../src/automation/repo.ts'
-import { changed, discover, evaluation, organize, reopen, version } from '../src/automation/topics.ts'
+import { changed, discover, evaluation, history, matchIdeas, organize, reopen, version } from '../src/automation/topics.ts'
 
 function empty(): Store {
   const files = new Map<string, string>()
@@ -237,4 +237,45 @@ it('只在失败选题关联的材料更新时恢复原编号和反馈', () => {
     { ...c, summary: '补充说明' }
   ])
   expect(book.topics[0]).toMatchObject({ id: 'TP-001', status: 'pending', feedback: '待查证' })
+})
+
+it('批量匹配覆盖前六十条以外的材料，优先取回同项目历史', async () => {
+  const materials = [
+    ...Array.from({ length: 65 }, () => ({ ...c, id: 'none', repo: base })),
+    { ...c, title: 'spectrogram' }
+  ]
+  const ideas = Array.from({ length: 9 }, (_, i) => ({
+    id: String(i),
+    version: hash(i),
+    source: 'manual' as const,
+    title: 'spectrogram',
+    angle: '测试',
+    status: 'pending' as const,
+    issueNumbers: []
+  }))
+  const call = vi.fn(async ({ prompt }: { prompt: string }) => {
+    const { batch } = JSON.parse(prompt)
+    return {
+      value: '',
+      provider: 'test',
+      model: 'test',
+      structured: {
+        indices: batch.map(() => 65)
+      }
+    }
+  })
+  expect((await matchIdeas(call, ideas, materials)).size).toBe(9)
+  expect(call).toHaveBeenCalledTimes(2)
+  const book = loadBook(empty())
+  book.articles = [
+    {
+      ...post,
+      highlights: ['原有用法']
+    },
+    ...Array.from({ length: 55 }, () => ({
+      ...post,
+      links: [base]
+    }))
+  ]
+  expect(history(book, [c])[0]?.highlights).toEqual(['原有用法'])
 })

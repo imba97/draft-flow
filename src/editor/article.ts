@@ -12,8 +12,9 @@ import { safe } from '../public.ts'
 import { listStructure } from '../render/lists.ts'
 import { renderMarkdown } from '../render/markdown.ts'
 import { figures, marker } from '../render/media.ts'
+import { preferences } from './guidance.ts'
 import { ask } from './model.ts'
-import { measure, preferences, shortfall } from './plan.ts'
+import { measure, shortfall } from './plan.ts'
 import { assess, phases, reviewSchema } from './review.ts'
 
 const short = (size: number) => z.string().trim().min(1).max(size)
@@ -75,9 +76,9 @@ export type EvidenceSource = Source & { id: string }
 
 export function rules(task: 'select' | 'write' | 'review') {
   const shared = readFileSync('content-hub/writing/rules.md', 'utf8')
-  const profile = task === 'select'
-    ? ''
-    : preferences()
+  const profile = preferences(task === 'write'
+    ? 'body'
+    : task)
   return `本次写稿日期为 ${authorDate(new Date())}（北京时间）。\n\n${profile}\n\n${shared}\n\n${readFileSync(`content-hub/prompts/${task}.md`, 'utf8')}`
 }
 
@@ -254,8 +255,14 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
     article,
     extra,
     checks,
-    previous,
-    previousArticle
+    previous: previous && {
+      round: previous.round,
+      issues: previous.issues,
+      note: previous.note,
+      coreGap: previous.coreGap
+    },
+    previousArticle: previousArticle && Object.fromEntries(Object.entries(previousArticle).filter(([key, value]) =>
+      JSON.stringify(value) !== JSON.stringify(article[key as keyof Article])))
   }, reviewSchema)
   const featureOnly = (target: string) => /^(?:coverFeature|封面小字)(?:$|[\s“「：:（(])/i.test(target)
   const omit = article.coverFeature && (

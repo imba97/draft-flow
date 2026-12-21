@@ -8,6 +8,7 @@ import lengths from '../../content-hub/writing/lengths.json' with { type: 'json'
 import { supplement } from '../collect/research.ts'
 import { marker } from '../render/media.ts'
 import { relevant } from './context.ts'
+import { preferences } from './guidance.ts'
 import { ask } from './model.ts'
 
 const md = new MarkdownIt()
@@ -37,14 +38,10 @@ export const outlineSchema = z.strictObject({
 export type Outline = z.infer<typeof outlineSchema> & { target: number[], omit?: string[] }
 
 export interface Context {
+  guide?: string
   angle: string
   sources: EvidenceSource[]
   instruction?: string
-}
-
-export function preferences() {
-  const profile = readFileSync('content-hub/writing/author-preferences.md', 'utf8')
-  return profile.slice(profile.indexOf('## 写到什么程度'), profile.indexOf('## 公众号封面'))
 }
 
 function prompt(name: string) {
@@ -88,7 +85,7 @@ export async function outline(call: TextCaller, context: Context, questions: str
       })
     : outlineSchema
   const plan = await ask(call, [
-    preferences(),
+    preferences('outline'),
     prompt('outline')
   ].join('\n'), {
     ...context,

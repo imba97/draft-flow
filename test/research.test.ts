@@ -8,6 +8,8 @@ import { expand } from '../src/collect/online.ts'
 import { catalog, publicSources } from '../src/collect/research.ts'
 import { blockingIssues, review, rules } from '../src/editor/article.ts'
 import { compose, save } from '../src/editor/compose.ts'
+import { relevant } from '../src/editor/context.ts'
+import { directions, guide, preferences } from '../src/editor/guidance.ts'
 import { measure, outline, research } from '../src/editor/plan.ts'
 import { confirmed } from '../src/editor/review.ts'
 import { read } from '../src/editor/session.ts'
@@ -310,6 +312,7 @@ it('中断后续跑复用大纲、正文与审核，补查和修订共用三轮�
     }
   }, options)
   expect(fetch).toHaveBeenCalledTimes(1)
+  expect(resumed?.metrics.stages.find(s => s.name === 'edit-2-body')).toMatchObject({ calls: 1, inputTokens: 11, outputTokens: 5 })
   expect(resumed?.reviews.map(r => r.pass)).toEqual([false, true])
   expect(await read(out, 'metrics.json')).toMatchObject({
     calls: 5,
@@ -436,4 +439,38 @@ it('要求补查而未列问题的审核结果也会回到研究阶段', async (
   expect((await next('默认配置是什么')).pass).toBe(false)
   expect((await next('无')).pass).toBe(true)
   expect((await next(null)).pass).toBe(true)
+})
+
+it('按阶段读取偏好，八种模板都能加载且不接受任意路径', () => {
+  expect(directions).toHaveLength(8)
+  for (const t of directions)expect(guide(t.name)).toContain(t.summary)
+  expect(guide('../README')).toBeUndefined()
+  expect(preferences('select')).toContain('八种选题')
+  expect(preferences('body')).toContain('告辞')
+  expect(preferences('metadata')).toContain('封面文案')
+  expect(preferences('review')).toContain('九种写法')
+})
+it('短来源剩余预算可让另一份材料保留完整代码块', () => {
+  const code = `~~~sh\n${'abcdef'.repeat(10)}\n~~~`
+  const selected = relevant([
+    { ...sources[0]!, body: '短文' },
+    { ...sources[0]!, id: 'S2', body: code }
+  ], '示例', 90)
+  expect(selected[1]?.body).toBe(code)
+  expect(selected.reduce((n, s) => n + s.body.length, 0)).toBeLessThanOrEqual(90)
+})
+it('大仓库按模块选文件，后面的核心源码和测试也能入选', async () => {
+  const tree = [
+    ...Array.from({ length: 450 }, (_, i) => `docs/${i}.md`),
+    'src/worker.ts',
+    'test/worker.spec.ts'
+  ].map(path => ({ size: 100, path, type: 'blob' }))
+  vi.stubGlobal('fetch', async () => Response.json({
+    sha: 'a'.repeat(40),
+    tree
+  }))
+  const result = await catalog(repo, [], 'worker')
+  expect(result.files).toHaveLength(350)
+  expect(result.files).toContain('src/worker.ts')
+  expect(result.files).toContain('test/worker.spec.ts')
 })

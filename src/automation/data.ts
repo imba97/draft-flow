@@ -38,6 +38,8 @@ const article = z.strictObject({
   topicId,
   title: line,
   project: line,
+  summary: line.optional(),
+  highlights: z.array(line).max(3).optional(),
   angle: line,
   draftedAt: z.iso.date(),
   links: z.array(url)

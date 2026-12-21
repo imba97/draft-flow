@@ -13,13 +13,31 @@ export async function read(out: string, file: string) {
   return JSON.parse(await readFile(join(out, file), 'utf8'))
 }
 
-interface Metrics {
+export interface Usage {
   calls: number
   failedCalls: number
   inputTokens: number
   outputTokens: number
+}
+interface Metrics extends Usage {
   elapsedMs: number
-  stages: { name: string, ok: boolean, duration: number, calls: number, warnings?: string[] }[]
+  stages: { name: string, ok: boolean, duration: number, calls: number, inputTokens?: number, outputTokens?: number, failedCalls?: number, warnings?: string[] }[]
+}
+
+export function meter(model: TextCaller, metrics: Usage): TextCaller {
+  return async (options) => {
+    metrics.calls++
+    try {
+      const result = await model(options)
+      metrics.inputTokens += result.usage?.input ?? 0
+      metrics.outputTokens += result.usage?.output ?? 0
+      return result
+    }
+    catch (error) {
+      metrics.failedCalls++
+      throw error
+    }
+  }
 }
 
 export async function journal(out: string, model: TextCaller, log: (message: string) => void, warnings: string[]) {
@@ -35,20 +53,7 @@ export async function journal(out: string, model: TextCaller, log: (message: str
         elapsedMs: 0,
         stages: []
       }
-  const call: TextCaller = async (options) => {
-    metrics.calls++
-    try {
-      const result = await model(options)
-      metrics.inputTokens += result.usage?.input ?? 0
-      metrics.outputTokens += result.usage?.output ?? 0
-      return result
-    }
-    catch (error) {
-      metrics.failedCalls++
-      throw error
-    }
-  }
-
+  const call = meter(model, metrics)
   async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
     const file = `${name}.json`
     if (existsSync(join(dir, file))) {
@@ -59,7 +64,7 @@ export async function journal(out: string, model: TextCaller, log: (message: str
     }
     const warningCount = warnings.length
     const start = Date.now()
-    const before = metrics.calls
+    const { calls, inputTokens, outputTokens, failedCalls } = metrics
     let ok = false
     try {
       const result = await run()
@@ -74,7 +79,10 @@ export async function journal(out: string, model: TextCaller, log: (message: str
         name,
         ok,
         duration,
-        calls: metrics.calls - before,
+        calls: metrics.calls - calls,
+        inputTokens: metrics.inputTokens - inputTokens,
+        outputTokens: metrics.outputTokens - outputTokens,
+        failedCalls: metrics.failedCalls - failedCalls,
         warnings: warnings.length > warningCount
           ? warnings.slice(warningCount)
           : undefined

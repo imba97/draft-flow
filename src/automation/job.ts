@@ -11,7 +11,8 @@ import { publicSources } from '../collect/research.ts'
 import { authorDate } from '../dates.ts'
 import { compose, InsufficientMaterial } from '../editor/compose.ts'
 import { createModel } from '../editor/model.ts'
-import { read, save } from '../editor/session.ts'
+import { meter, read, save } from '../editor/session.ts'
+import { figures } from '../render/media.ts'
 import { render } from '../render/preview.ts'
 import { wechat } from '../wechat/api.ts'
 import { prepareDraft, submitDraft, uploadDraft } from '../wechat/draft.ts'
@@ -24,7 +25,7 @@ import { creationNotes, findRelease, releaseRecord, rememberRelease } from './re
 import { withStore } from './repo.ts'
 import { report } from './summary.ts'
 
-import { changed, choices, discover, evaluation, link, organize, pool, version } from './topics.ts'
+import { changed, choices, discover, evaluation, history, link, organize, pool, version } from './topics.ts'
 
 const dir = '.state'
 const out = `${dir}/draft`
@@ -109,6 +110,20 @@ async function prepare(store: Store) {
   if (mode === 'discover' || (mode === 'create' && !book.state.pending && book.state.lastRun !== run && !(scheduled && book.state.paused))) {
     const result = await collect(topic || undefined, true)
     candidates = result.candidates
+    // 外部 Issue 链接不在个人动态里，失败时仍要能检测 README 更新。
+    if (!explicit) {
+      const failed = new Set(book.topics.filter(t => t.status === 'failed').map(t => t.failedSource?.url ?? t.link))
+      for (const url of failed) {
+        if (!url?.startsWith('https://github.com/') || candidates.some(c => link(c) === url))
+          continue
+        try {
+          candidates.push(...(await collect(url)).candidates)
+        }
+        catch {
+          report('关联仓库暂不可读，保留上次版本')
+        }
+      }
+    }
     report('公开素材', candidates.length, '来源警告', result.warnings.length)
   }
   const step = mode === 'confirm-empty'
@@ -131,23 +146,37 @@ async function write() {
   const task = await plan()
   const { book, candidates, mode, explicit } = task
   const call = createModel()
+  async function topicStep<T>(name: string, run: (model: typeof call) => Promise<T>) {
+    const usage = {
+      calls: 0,
+      failedCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0
+    }
+    try {
+      return await run(meter(call, usage))
+    }
+    finally {
+      report(name, '调用', usage.calls, '失败', usage.failedCalls, 'Token 输入', usage.inputTokens, '输出', usage.outputTokens)
+    }
+  }
   const done = async (step: string) => {
     await save(dir, 'plan.json', task)
     await route(step)
   }
   if (mode === 'organize') {
-    await organize(call, book)
+    await topicStep('整理', ai => organize(ai, book))
     return done('save')
   }
   if (!explicit) {
     const count = book.topics.length
     report('素材变动', changed(book, candidates).length)
-    await discover(call, book, candidates)
+    await topicStep('挖掘', ai => discover(ai, book, candidates))
     report('新增选题', book.topics.length - count)
   }
   if (mode === 'discover')
     return done('save')
-  const options = await choices(call, book, candidates, explicit)
+  const options = await topicStep('匹配', ai => choices(ai, book, candidates, explicit))
   if (!options.length) {
     if (explicit)
       throw new Error('指定选题无素材')
@@ -167,7 +196,7 @@ async function write() {
       warnings: [],
       counts: { blogs: 0, projects: 0, repos: 0 }
     },
-    history: book.articles.slice(-50).map(({ title, angle }) => ({ title, angle }))
+    history: history(book, options.map(o => o.c))
   }
   const config = { roundtable: process.env.DRAFT_ROUNDTABLE !== 'false', instruction: process.env.DRAFT_INSTRUCTION?.trim() || undefined }
   let edition
@@ -240,6 +269,8 @@ async function write() {
       title,
       project: c.repo?.split('/').at(-1) ?? c.id,
       angle: selected.angle,
+      summary: edition.article.summary.replace(/\s+/g, ' '),
+      highlights: figures(edition.article).map(f => f.title.replace(/\s+/g, ' ')),
       draftedAt: authorDate(new Date()),
       links: publicSources(draft.copy.sources).map(s => s.url)
     }
@@ -252,6 +283,10 @@ async function write() {
     roundtable: config.roundtable
   })
   const { metrics } = edition
+  for (const stage of metrics.stages) {
+    if (stage.calls)
+      report(stage.name, '调用', stage.calls, '耗时秒', Math.round(stage.duration / 1000), 'Token 输入', stage.inputTokens ?? '未记录', '输出', stage.outputTokens ?? '未记录')
+  }
   report('审核通过，轮数', edition.reviews.length, '正文配图', draft.images.length, '已统计 Token', metrics.inputTokens + metrics.outputTokens)
   return done('upload')
 }

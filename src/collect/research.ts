@@ -9,7 +9,7 @@ export interface Catalog {
 
 const releases = 'GitHub Releases'
 
-export async function catalog(repo: string, warnings: string[]): Promise<Catalog> {
+export async function catalog(repo: string, warnings: string[], focus = ''): Promise<Catalog> {
   const slug = repository(repo)
   const files = [releases]
   let revision = 'HEAD'
@@ -18,6 +18,10 @@ export async function catalog(repo: string, warnings: string[]): Promise<Catalog
     if (!/^[a-f0-9]{40}$/.test(result.sha))
       throw new Error('invalid revision')
     revision = result.sha
+    const keywords = focus.toLowerCase().match(/[a-z][\w-]{2,}/g) ?? []
+    const ranked: { path: string, score: number }[] = []
+    if (result.truncated)
+      warnings.push('仓库目录被截断，仅对返回的文件排序')
     for (const { type, size, path } of result.tree) {
       if (type !== 'blob' || !size || size > 120000 || typeof path !== 'string')
         continue
@@ -25,10 +29,24 @@ export async function catalog(repo: string, warnings: string[]): Promise<Catalog
         || /(?:^|\/)\.|(?:^|\/)(?:dist|vendor|node_modules)\/|secret|credential|password|private.key|\.min\.|^readme\.md$/i.test(path)) {
         continue
       }
-      files.push(path)
-      if (files.length >= 350)
-        break
+      const score = keywords.filter(k => path.toLowerCase().includes(k)).length * 10
+        + (/(?:^|\/)(?:docs?|tests?|examples?|src|lib|packages?)\//i.test(path)
+          ? 3
+          : 0)
+        + (/(?:^|\/)(?:main|index|app|cli|usage|architecture|guide)\.|\.(?:test|spec)\./i.test(path)
+          ? 4
+          : 0)
+      ranked.push({ path, score })
     }
+    // 各模块依次提供最相关的文件，避免单个目录挤占整个名额。
+    const groups = new Map<string, number>()
+    const sorted = ranked.sort((a, b) => b.score - a.score).map((item) => {
+      const group = item.path.split('/').slice(0, -1).slice(0, 2).join('/')
+      const index = groups.get(group) ?? 0
+      groups.set(group, index + 1)
+      return { ...item, index }
+    })
+    files.push(...sorted.sort((a, b) => a.index - b.index || b.score - a.score).slice(0, 349).map(f => f.path))
   }
   catch {
     warnings.push('仓库目录读取失败，只能补查公开发布记录')

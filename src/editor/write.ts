@@ -6,6 +6,7 @@ import type { Review } from './review.ts'
 import { z } from 'zod'
 import { articleSchema, figureSchema, layoutIssue, rules, validBranch } from './article.ts'
 import { relevant } from './context.ts'
+import { preferences } from './guidance.ts'
 import { ask } from './model.ts'
 import { measure, shortfall } from './plan.ts'
 
@@ -105,7 +106,7 @@ export async function describe(call: TextCaller, task: Assignment, body: string)
         .refine(({ figures }) => figures.every(f => f.kind !== 'branch' || validBranch(f)), '分支图至少四项，必须指定 inputs，其余节点为一个处理节点和一至三个输出')
     : base
   const { sources, instruction, comments, previous, review } = task
-  const meta = await ask(call, `${rules('write')}\n正文已经定稿，仅编排标题、摘要、封面、证据和配图。关键论断、限制和图中关系由编号引文直接支持，claim 不超出选中片段。只为 [[figure]] 依次给出 ${count} 张不同的技术图，原图 [[photo:P编号]] 无需处理。图解释对应段落，不能把并列数据画成先后关系。修订时对照反馈记录 changes。没有彩蛋省略 aside。`, {
+  const meta = await ask(call, `${rules('write')}\n${preferences('metadata')}\n正文已经定稿，仅编排标题、摘要、封面、证据和配图。关键论断、限制和图中关系由编号引文直接支持，claim 不超出选中片段。只为 [[figure]] 依次给出 ${count} 张不同的技术图，原图 [[photo:P编号]] 无需处理。图解释对应段落，不能把并列数据画成先后关系。修订时对照反馈记录 changes。没有彩蛋省略 aside。`, {
     instruction,
     confirmed: task.confirmed,
     comments,

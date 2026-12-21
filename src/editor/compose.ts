@@ -13,9 +13,11 @@ import { collectPhotos, photoSchema } from '../collect/photos.ts'
 import { catalog } from '../collect/research.ts'
 import { articleSchema, excerpt, review, rules, savedArticleSchema } from './article.ts'
 import { discuss } from './desk.ts'
+import { directions, guide } from './guidance.ts'
 import { ask } from './model.ts'
 import { maxSources, measure, outline, research } from './plan.ts'
 import { confirmed, phases } from './review.ts'
+import { locate, reviseParts } from './revise.ts'
 import { journal, read, save } from './session.ts'
 import { describe, writeBody } from './write.ts'
 
@@ -57,6 +59,7 @@ export const sourceList = z.array(z.object({
 
 export function selectionSchema(count: number) {
   return z.strictObject({
+    direction: z.enum(directions.map(t => t.name)).optional().describe('最合适的选题模板名'),
     index: z.number().int().min(-1).max(count - 1).describe('候选编号，无合适题目时选 -1'),
     angle: z.string().describe('文章要讲的问题和切入角度'),
     reason: z.string().trim().min(1).describe('选中或放弃的原因')
@@ -99,7 +102,13 @@ export async function compose(session: Session, options: Options) {
   let files: Catalog | undefined
   let plan: Outline | undefined
   const reviews: Review[] = []
-  const context = () => ({ sources, angle, instruction })
+  let template: string | undefined
+  const context = () => ({
+    sources,
+    angle,
+    instruction,
+    guide: template
+  })
 
   async function investigate(name: string, gap?: string) {
     log(gap ? '按材料缺口补查资料' : '编辑正在研究问题、选择查证材料')
@@ -125,6 +134,13 @@ export async function compose(session: Session, options: Options) {
       return step(name, () => ask(call, rules('write'), assignment, articleSchema))
     }
     const task = { ...assignment, outline: plan }
+    const scope = revise
+      ? undefined
+      : locate(task)
+    if (scope) {
+      log('只修订已定位的字段，随后复核完整稿件')
+      return step(`${name}-local`, () => reviseParts(call, task, scope))
+    }
     const body = await step(`${name}-body`, () => writeBody(call, task))
     log(`正文约 ${measure(body).words} 字，正在编排标题、配图和依据`)
     return step(`${name}-metadata`, () => describe(call, task, body))
@@ -176,6 +192,7 @@ export async function compose(session: Session, options: Options) {
       list,
       opinions,
       instruction,
+      directions,
       history: session.history
     }, selectionSchema(list.length)))
     await save(out, 'selection.json', decision)
@@ -186,6 +203,7 @@ export async function compose(session: Session, options: Options) {
     angle = decision.angle
     const candidate = batch.candidates[decision.index]!
     log(`核实来源 · ${angle}`)
+    template = guide(decision.direction ?? (candidate.blog ? '旧文章重新创作' : '新项目'))
     sources = sourceList.parse(await step('sources', async () => {
       const entries = await expand(candidate, warnings)
       if (candidate.repo && !entries.some(s => s.url === candidate.repo))
@@ -194,7 +212,7 @@ export async function compose(session: Session, options: Options) {
     }))
     const repo = candidate.repo
     if (repo)
-      files = await step('catalog', () => catalog(repo, warnings))
+      files = await step('catalog', () => catalog(repo, warnings, angle))
     const questions = await investigate('research')
     plan = await step('outline', () => outline(call, context(), questions))
     if (plan.gap && files && sources.length < maxSources) {
