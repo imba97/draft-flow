@@ -1,0 +1,58 @@
+name: Draft Flow
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 任务
+        type: choice
+        options: [create, issues, discover, organize, resume]
+        default: create
+        required: true
+      topic:
+        description: 选填项目名、博客编号或公开 GitHub 仓库链接，留空自动选题
+        type: string
+      instruction:
+        description: 本次写作要求，仅填写可公开的内容
+        type: string
+      roundtable:
+        description: 启用万事屋圆桌
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-flow-wechat-imba97
+  cancel-in-progress: false
+
+jobs:
+  flow:
+    if: github.repository == 'imba97/draft-flow' && github.ref == 'refs/heads/main' && github.actor == 'imba97'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: 安装依赖和中文字体
+        run: |
+          npm install -g pnpm@12.30.1
+          pnpm install --frozen-lockfile
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: 校验
+        run: pnpm check
+      - name: 执行任务
+        env:
+          INITX_ENV_TOKEN: ${{ secrets.INITX_ENV_TOKEN }}
+          PUBLIC_GITHUB_TOKEN: ${{ github.token }}
+          DRAFT_MODE: ${{ inputs.mode }}
+          DRAFT_TOPIC: ${{ inputs.topic }}
+          DRAFT_INSTRUCTION: ${{ inputs.instruction }}
+          DRAFT_ROUNDTABLE: ${{ inputs.roundtable }}
+        run: bash scripts/automation.sh

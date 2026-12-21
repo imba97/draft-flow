@@ -4,6 +4,7 @@ import process from 'node:process'
 import { parseEnv } from 'node:util'
 
 const groups = {
+  data: ['DRAFT_FLOW_DATA_TOKEN'],
   ai: [
     'AI_TEXT_PROVIDER',
     'AI_TEXT_MODEL',
@@ -43,13 +44,15 @@ export function checkEnvironment(
   env: NodeJS.ProcessEnv = process.env
 ) {
   if (group !== undefined && !Object.hasOwn(groups, group)) {
-    throw new Error('可用配置组为 ai、wechat、ssh')
+    throw new Error(`可用配置组为 ${Object.keys(groups).join('、')}`)
   }
 
   return Object.entries(groups)
     .filter(([name]) => group === undefined || group === name)
     .map(([name, keys]) => {
-      const local = readGroup(join(cwd, `.env.${name}`))
+      const local = readGroup(join(cwd, name === 'data'
+        ? '.env'
+        : `.env.${name}`))
       const missing = keys.filter(key => !(env[key] ?? local[key])?.trim())
       return { group: name, missing }
     })

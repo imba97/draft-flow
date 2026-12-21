@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+: "${INITX_ENV_TOKEN:?请设置 INITX_ENV_TOKEN}"
+: "${GITHUB_RUN_ID:?缺少 Actions 运行编号}"
+if [[ -e .state ]]; then
+  echo '工作区已存在运行状态，请使用全新工作目录' >&2
+  exit 1
+fi
+mkdir .state
+trap 'rm -rf -- .state' EXIT
+ix=node_modules/.bin/ix
+stage=prepare
+for ((i=0; i<10; i++)); do
+  echo "执行阶段 $stage"
+  task=(env -u INITX_ENV_TOKEN node_modules/.bin/esno scripts/job.ts "$stage")
+  case "$stage" in
+    prepare|save|reserve|rejected|settle)
+      "$ix" env run draft-flow-data --config initx-env.config.ts -- "${task[@]}" ;;
+    write)
+      "$ix" env run ai --config initx-env.config.ts -- "${task[@]}" ;;
+    check|deliver|recover|resume)
+      "$ix" env run draft-flow-ssh --config initx-env.config.ts -- \
+        "$ix" env run wechat-imba97 --config initx-env.config.ts -- "${task[@]}" ;;
+    done) exit 0 ;;
+    blocked) echo '审核未通过或微信投递未核实，已停止' >&2; exit 1 ;;
+    *) exit 1 ;;
+  esac
+  stage=$(cat .state/next)
+done
+exit 1

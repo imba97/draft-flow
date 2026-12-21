@@ -31,6 +31,8 @@ export interface Session {
   out: string
   call: TextCaller
   log: (message: string) => void
+  batch?: Awaited<ReturnType<typeof collect>>
+  history?: { title: string, angle: string }[]
 }
 
 export interface Meeting {
@@ -155,7 +157,7 @@ export async function compose(session: Session, options: Options) {
   }
   else {
     log('正在收集选题和公开资料')
-    const batch = await step('candidates', () => collect(topic))
+    const batch = await step('candidates', async () => session.batch ?? collect(topic))
     warnings.push(...batch.warnings)
     const list = batch.candidates.map(({ title, summary, blog, repo }, index) => ({
       index,
@@ -168,7 +170,12 @@ export async function compose(session: Session, options: Options) {
     await save(out, 'candidates.json', { counts: batch.counts, list, warnings })
     const opinions = await meeting('material', { list, instruction })
     log('编辑正在选择角度')
-    const decision = await step('selection', () => ask(call, rules('select'), { list, opinions, instruction }, selectionSchema(list.length)))
+    const decision = await step('selection', () => ask(call, rules('select'), {
+      list,
+      opinions,
+      instruction,
+      history: session.history
+    }, selectionSchema(list.length)))
     await save(out, 'selection.json', decision)
     if (decision.index === -1) {
       log(`本次没有合适的题目。${decision.reason}`)

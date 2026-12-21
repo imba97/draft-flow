@@ -23,6 +23,7 @@ export interface Candidate {
   repo?: string
   readme?: Source
   page?: string
+  pushedAt?: string
 }
 
 type Node = DefaultTreeAdapterMap['node']
@@ -127,12 +128,14 @@ export function githubEntries(data: unknown): Candidate[] {
     full_name: z.string(),
     description: z.string().nullable(),
     fork: z.boolean(),
-    archived: z.boolean()
+    archived: z.boolean(),
+    pushed_at: z.string().nullable().optional()
   })).parse(data)
   return repos.filter(r => !r.fork && !r.archived && /^imba97\/[\w.-]+$/.test(r.full_name))
     .map(r => ({
       id: r.full_name.split('/')[1]!,
       title: r.full_name,
+      pushedAt: r.pushed_at ?? undefined,
       summary: r.description ?? '',
       repo: `https://github.com/${r.full_name}`
     }))
@@ -142,7 +145,7 @@ function normalized(text: string) {
   return text.toLowerCase().replace(/[\s_-]+/g, '')
 }
 
-export function shortlist(blogs: Candidate[], projects: Candidate[], topic = '') {
+export function shortlist(blogs: Candidate[], projects: Candidate[], topic = '', all = false) {
   const unique = [
     ...new Map(projects.map(p => [p.repo, p])).values()
   ]
@@ -158,6 +161,12 @@ export function shortlist(blogs: Candidate[], projects: Candidate[], topic = '')
     return blog
   })
   const other = unique.filter(p => !linked.has(p.id))
+  if (all && !topic) {
+    return [
+      ...merged,
+      ...other
+    ]
+  }
   if (!topic) {
     // 定期换一组旧文，给阶段回顾留出位置。
     const older = merged.slice(6)

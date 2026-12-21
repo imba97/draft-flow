@@ -26,6 +26,26 @@ it('进程环境优先，空值只报告字段名称', ({ onTestFinished }) => {
   ])
 })
 
+it('数据仓库令牌从根 .env 或注入环境读取，不向其他组或输出泄露', ({ onTestFinished }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'draft-flow-doctor-'))
+  onTestFinished(() => rmSync(dir, { recursive: true }))
+  const ok = [
+    { group: 'data', missing: [] }
+  ]
+  const missing = [
+    {
+      group: 'data',
+      missing: ['DRAFT_FLOW_DATA_TOKEN']
+    }
+  ]
+  expect(checkEnvironment('data', dir, {})).toEqual(missing)
+  expect(checkEnvironment('data', dir, { DRAFT_FLOW_DATA_TOKEN: 'injected' })).toEqual(ok)
+  writeFileSync(join(dir, '.env'), 'DRAFT_FLOW_DATA_TOKEN=test-only\nWX_APP_ID=ignored\n')
+  expect(checkEnvironment('data', dir, {})).toEqual(ok)
+  expect(checkEnvironment('data', dir, { DRAFT_FLOW_DATA_TOKEN: ' ' })).toEqual(missing)
+  expect(checkEnvironment('wechat', dir, {})[0]?.missing).toContain('WX_APP_ID')
+})
+
 it('拒绝把未知分组作为本地路径读取', () => {
   expect(() => checkEnvironment('../other')).toThrow(/可用配置组/)
 })

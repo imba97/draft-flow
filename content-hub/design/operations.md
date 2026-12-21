@@ -2,7 +2,7 @@
 
 [整体方案](../../README.md) · [创作与修稿](pipeline.md) · [分组配置](environment.md)
 
-计划用 GitHub Actions 分别安排素材采集、选题管理和文章创作。仅开放 `schedule` 和 `workflow_dispatch`，不监听代码推送和 Issue 更新。微信操作止于草稿箱。以下为已确认的执行频率，尚未部署。
+[手动工作流](../../.github/workflows/draft-flow.yml) 已实现采集、选题管理、新稿创作和恢复。下文的修订微信原稿等为后续规划。仅开放 `schedule` 和 `workflow_dispatch`，不监听代码推送和 Issue 更新。微信操作止于草稿箱。以下为已确认的执行频率，尚未部署。
 
 ## 任务频率
 

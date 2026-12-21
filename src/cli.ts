@@ -21,7 +21,7 @@ cli.command('deliver <dir>', '将审核通过的本地预览新建为一篇微�
     console.log(`已存入微信草稿箱并回读核对《${title}》`)
   })
 
-cli.command('doctor [group]', '离线检查配置是否齐全，可指定 ai、wechat 或 ssh')
+cli.command('doctor [group]', '离线检查配置是否齐全，可指定 data、ai、wechat 或 ssh')
   .action((group?: string) => {
     const results = checkEnvironment(group)
     for (const result of results) {

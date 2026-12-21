@@ -9,10 +9,12 @@
 | AI | [`.env.ai`](../../.env.ai.example) | `ai` | 需要文本生成或图像生成的项目 |
 | 个人公众号 | [`.env.wechat`](../../.env.wechat.example) | `wechat-imba97` | 读取原稿、上传图片、创建或更新微信草稿 |
 | 微信出口 SSH | [`.env.ssh`](../../.env.ssh.example)，密钥用 `ix env file` 管理 | `draft-flow-ssh` | 仅用于建立到微信 API 的隧道 |
-| GitHub 仓库 | 读取代码与写入数据分别授权，写入仅针对 `imba97/draft-flow-data` | 无 | 查询公开仓库、维护[选题池和文章台账](data-repository.md) |
+| 创作数据仓库 | [`.env`](../../.env.example) 中的 `DRAFT_FLOW_DATA_TOKEN` | `draft-flow-data` | 仅用于 `imba97/draft-flow-data` 的 Issue 和[选题池与文章台账](data-repository.md) |
 | 配置仓库访问 | Actions Secret 或本机会话的 `INITX_ENV_TOKEN` | 无 | 仅供 initx env 读取 `imba97/env` |
 
-不再维护汇总所有凭据的根 `.env`。每个变量只归一组，重复定义时报出变量名和来源，不打印值。运行频率、来源白名单、台账编号、配图预算和开关等非敏感设置进项目配置。每次的主题和修改意见走工作流输入。
+项目根目录的 `.env` 只存放数据仓库令牌。令牌仅授权 `imba97/draft-flow-data` 的 Contents 和 Issues 读写。用 `pnpm dev doctor data` 离线检查是否填写。采集公开项目、写稿和微信投递无需该令牌。Actions 通过 `INITX_ENV_TOKEN` 读取私有配置仓库，仅在数据仓库操作步骤注入 `draft-flow-data` 分组。
+
+运行频率、来源白名单、台账编号、配图预算和开关等非敏感设置进项目配置。每次的主题和修改意见走工作流输入。
 
 ## AI 共享约定
 
@@ -38,6 +40,7 @@ Seedream 适配器负责处理运行时鉴权，详见[生图请求与验证条�
 pnpm exec ix env pull ai --to .env.ai
 pnpm exec ix env pull wechat-imba97 --to .env.wechat
 pnpm exec ix env pull draft-flow-ssh --to .env.ssh
+pnpm exec ix env pull draft-flow-data --to .env
 ```
 
 本地修改后用 `pnpm dev doctor` 检查字段是否齐全。以下维护命令会直接写入共享仓库，只执行需要同步的分组。SSH 组保留现有文件引用。流水线不执行推送。
@@ -69,13 +72,7 @@ ix env file check draft-flow-ssh
 
 ### Actions 按阶段加载
 
-CI 用 `ix env run` 按需加载。下列脚本名为预定接口。各阶段仅在前一步成功后执行，[创作前检查](operations.md#创作前检查)失败就跳过后续步骤。`with-tunnel` 只在微信读写时启动隧道，连接就绪后从子进程环境移除密钥内容，再执行微信命令。读回原稿后只把必要的稿件内容交给创作阶段。
-
-```sh
-pnpm exec ix env run draft-flow-ssh --config initx-env.config.ts -- pnpm run with-tunnel -- pnpm exec ix env run wechat-imba97 --config initx-env.config.ts -- pnpm run preflight &&
-pnpm exec ix env run ai --config initx-env.config.ts -- pnpm run compose &&
-pnpm exec ix env run draft-flow-ssh --config initx-env.config.ts -- pnpm run with-tunnel -- pnpm exec ix env run wechat-imba97 --config initx-env.config.ts -- pnpm run deliver
-```
+[工作流](../../.github/workflows/draft-flow.yml) 在安装和测试之后才向[执行脚本](../../scripts/automation.sh)提供 `INITX_ENV_TOKEN`。各阶段通过 `ix env run` 加载配置，进入业务程序前移除配置仓库令牌。数据仓库步骤加载 `draft-flow-data`，创作只加载 `ai`，预检和投递加载 `draft-flow-ssh` 与 `wechat-imba97`。GitHub 自带的只读令牌用于公开资料 API 请求，数据仓库写入仅使用专用令牌。
 
 - 仅在相应步骤提供 `INITX_ENV_TOKEN`，业务代码按白名单向各模块传递必要字段。预检和投递分别加载 SSH 和公众号组，创作阶段只加载 AI 组。
 - CI 使用仅可读取配置仓库的凭据。**同一仓库内的 store 分组只方便复用，仓库读取权限仍覆盖整个仓库。** 仅向可信项目提供访问权限，避免在外部 PR 中注入。

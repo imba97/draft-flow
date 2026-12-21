@@ -1,5 +1,6 @@
 import type { Candidate, Source } from './sources.ts'
 import { Buffer } from 'node:buffer'
+import process from 'node:process'
 import { readmeLinks } from './photos.ts'
 import { blogEntries, githubEntries, plainText, projectEntries, shortlist } from './sources.ts'
 
@@ -15,7 +16,12 @@ async function request(url: string) {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(14000),
     redirect: 'error',
-    headers: { 'User-Agent': 'draft-flow/0.1' }
+    headers: {
+      'User-Agent': 'draft-flow/0.1',
+      ...url.startsWith('https://api.github.com/') && process.env.PUBLIC_GITHUB_TOKEN
+        ? { Authorization: `Bearer ${process.env.PUBLIC_GITHUB_TOKEN}` }
+        : {}
+    }
   })
   if (!response.ok) {
     if (response.status < 500 && response.status !== 408)
@@ -86,7 +92,7 @@ async function directRepo(topic: string): Promise<Candidate> {
   }
 }
 
-export async function collect(topic?: string) {
+export async function collect(topic?: string, all = false) {
   const warnings: string[] = []
   if (topic && /^https?:\/\/(?:www\.)?github\.com\b/i.test(topic.trim())) {
     const candidate = await directRepo(topic.trim())
@@ -118,12 +124,15 @@ export async function collect(topic?: string) {
   const candidates = shortlist(blogs, [
     ...repos,
     ...projects
-  ], topic)
+  ], topic, all)
   if (!candidates.length)
     throw new Error('没有匹配的素材，请尝试项目名、博客编号或标题关键词')
   return {
     candidates: candidates.map(c => ({
       ...c,
+      pushedAt: c.repo
+        ? repos.find(r => r.repo === c.repo)?.pushedAt
+        : undefined,
       blog: c.blog && {
         ...c.blog,
         title: redact(c.blog.title),

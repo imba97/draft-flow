@@ -1,6 +1,6 @@
 # 创作数据仓库
 
-[draft-flow-data](https://github.com/imba97/draft-flow-data) 采用 Markdown、YAML Front Matter 和 JSON 混合存储。选题和文章台账各自维护一份原始记录，索引和首页由程序生成。以下是目录与字段设计示例，尚未接入自动读写。
+[draft-flow-data](https://github.com/imba97/draft-flow-data) 采用 Markdown、YAML Front Matter 和 JSON 混合存储。选题和文章台账各自维护一份原始记录，索引和首页由程序生成。已接入选题、文章、状态、索引和首页读写。下文为字段示例，实际格式见 [data.ts](../../src/automation/data.ts)。运行记录目录暂不写入。
 
 ## 目录与维护方式
 
