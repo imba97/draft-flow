@@ -72,7 +72,7 @@ ix env file check draft-flow-ssh
 
 ### Actions 按阶段加载
 
-[工作流](../../.github/workflows/draft-flow.yml) 在安装和测试之后才向[执行脚本](../../scripts/automation.sh)提供 `INITX_ENV_TOKEN`。各阶段通过 `ix env run` 加载配置，进入业务程序前移除配置仓库令牌。数据仓库步骤加载 `draft-flow-data`，创作只加载 `ai`，预检和投递加载 `draft-flow-ssh` 与 `wechat-imba97`。创作任务使用 GitHub 自带的只读令牌请求公开资料，数据仓库写入仅使用专用令牌。独立的[归档任务](operations.md#创作记录-release)使用本仓库自带的 `github.token` 发布 Release，仅为该任务授予 `contents: write`，不加载 initx 配置。
+[工作流](../../.github/workflows/draft-flow.yml) 仅安装生产依赖，验证启动入口和离线配置后才向[执行脚本](../../scripts/automation.sh)提供 `INITX_ENV_TOKEN`。各阶段通过 `ix -y env run` 加载配置，进入业务程序前移除配置仓库令牌。数据仓库步骤加载 `draft-flow-data`，创作只加载 `ai`，预检和投递加载 `draft-flow-ssh` 与 `wechat-imba97`。创作任务使用 GitHub 自带的只读令牌请求公开资料，数据仓库写入仅使用专用令牌。独立的[归档任务](operations.md#创作记录-release)使用本仓库自带的 `github.token` 发布 Release，仅为该任务授予 `contents: write`，不加载 initx 配置。
 
 - 仅在相应步骤提供 `INITX_ENV_TOKEN`，业务代码按白名单向各模块传递必要字段。预检和投递分别加载 SSH 和公众号组，创作阶段只加载 AI 组。
 - CI 使用仅可读取配置仓库的凭据。**同一仓库内的 store 分组只方便复用，仓库读取权限仍覆盖整个仓库。** 仅向可信项目提供访问权限，避免在外部 PR 中注入。

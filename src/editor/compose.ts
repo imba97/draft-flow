@@ -1,24 +1,22 @@
 import type { TextCaller } from '@ci-kit/roundtable'
+import type { collect } from '../collect/online.ts'
 import type { Catalog } from '../collect/research.ts'
 import type { Article, EvidenceSource } from './article.ts'
 import type { Line, Stage } from './desk.ts'
 import type { Outline } from './plan.ts'
 import type { Review } from './review.ts'
-import { existsSync } from 'node:fs'
-import { copyFile, mkdir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { z } from 'zod'
-import { collect, expand } from '../collect/online.ts'
-import { collectPhotos, photoSchema } from '../collect/photos.ts'
-import { catalog } from '../collect/research.ts'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { articleSchema, excerpt, review, rules, savedArticleSchema } from './article.ts'
+import { InvalidCheckpoint, sourceList } from './checkpoint.ts'
 import { discuss } from './desk.ts'
-import { directions, guide } from './guidance.ts'
 import { ask } from './model.ts'
 import { maxSources, measure, outline, research } from './plan.ts'
+import { restore } from './restore.ts'
 import { confirmed, phases } from './review.ts'
 import { locate, reviseParts } from './revise.ts'
-import { journal, read, save } from './session.ts'
+import { select } from './select.ts'
+import { journal, save } from './session.ts'
 import { describe, writeBody } from './write.ts'
 
 export class InsufficientMaterial extends Error {}
@@ -46,25 +44,9 @@ export interface Meeting {
   status: string
 }
 
+export { sourceList } from './checkpoint.ts'
+export { selectionSchema } from './select.ts'
 export { save } from './session.ts'
-
-export const sourceList = z.array(z.object({
-  id: z.string().regex(/^S\d+$/),
-  url: z.url().startsWith('https://'),
-  title: z.string(),
-  body: z.string().min(1).max(6500),
-  publishedOn: z.iso.date().optional(),
-  photos: z.array(photoSchema).max(4).optional()
-})).min(1).max(maxSources)
-
-export function selectionSchema(count: number) {
-  return z.strictObject({
-    direction: z.enum(directions.map(t => t.name)).optional().describe('最合适的选题模板名'),
-    index: z.number().int().min(-1).max(count - 1).describe('候选编号，无合适题目时选 -1'),
-    angle: z.string().describe('文章要讲的问题和切入角度'),
-    reason: z.string().trim().min(1).describe('选中或放弃的原因')
-  })
-}
 
 export async function compose(session: Session, options: Options) {
   const { out, log } = session
@@ -90,7 +72,9 @@ export async function compose(session: Session, options: Options) {
       log(`圆桌收到 ${result.lines.length} 条发言`)
       return result.lines
     }
-    catch {
+    catch (error) {
+      if (error instanceof InvalidCheckpoint)
+        throw error
       warnings.push(`圆桌 ${stage} 暂不可用，本次跳过`)
       return []
     }
@@ -149,70 +133,22 @@ export async function compose(session: Session, options: Options) {
   if (revise) {
     if (!instruction?.trim() || topic)
       throw new Error('修稿须提供 --instruction，不可同时指定 --topic')
-    const dir = resolve(revise)
-    draft = savedArticleSchema.parse(await read(dir, 'article.json'))
-    sources = sourceList.parse(await read(dir, 'sources.json'))
+    const prior = await restore(revise, out)
+    draft = prior.draft
+    sources = prior.sources
     angle = draft.title
-    for (const photo of sources.flatMap(s => s.photos ?? [])) {
-      await mkdir(join(out, 'images'), { recursive: true })
-      const file = `images/${photo.id}.png`
-      await copyFile(join(dir, file), join(out, file))
-    }
-    if (existsSync(join(dir, 'review.json'))) {
-      const prior: Review[] = (await read(dir, 'review.json')).reviews
-      for (const item of prior) {
-        if (!item.hash)
-          break
-        reviews.push({ ...item, round: reviews.length + 1 })
-      }
-      if (reviews.length >= phases.length)
-        throw new Error('该稿已完成三轮审核，不能通过修稿重置轮数')
-    }
-    if (existsSync(join(dir, 'outline.json')))
-      plan = await read(dir, 'outline.json')
-    if (existsSync(join(dir, 'catalog.json')))
-      files = await read(dir, 'catalog.json')
+    files = prior.files
+    plan = prior.plan
+    reviews.push(...prior.reviews)
   }
   else {
-    log('正在收集选题和公开资料')
-    const batch = await step('candidates', async () => session.batch ?? collect(topic))
-    warnings.push(...batch.warnings)
-    const list = batch.candidates.map(({ title, summary, blog, repo }, index) => ({
-      index,
-      title,
-      summary,
-      blog: blog?.url,
-      publishedOn: blog?.publishedOn,
-      repo
-    }))
-    await save(out, 'candidates.json', { counts: batch.counts, list, warnings })
-    const opinions = await meeting('material', { list, instruction })
-    log('编辑正在选择角度')
-    const decision = await step('selection', () => ask(call, rules('select'), {
-      list,
-      opinions,
-      instruction,
-      directions,
-      history: session.history
-    }, selectionSchema(list.length)))
-    await save(out, 'selection.json', decision)
-    if (decision.index === -1) {
-      log(`本次没有合适的题目。${decision.reason}`)
+    const selected = await select(session, options, call, step, meeting, warnings)
+    if (!selected)
       return
-    }
-    angle = decision.angle
-    const candidate = batch.candidates[decision.index]!
-    log(`核实来源 · ${angle}`)
-    template = guide(decision.direction ?? (candidate.blog ? '旧文章重新创作' : '新项目'))
-    sources = sourceList.parse(await step('sources', async () => {
-      const entries = await expand(candidate, warnings)
-      if (candidate.repo && !entries.some(s => s.url === candidate.repo))
-        throw new Error('项目 README 缺失，暂缓写作，请恢复网络后续跑')
-      return collectPhotos(entries, out, warnings)
-    }))
-    const repo = candidate.repo
-    if (repo)
-      files = await step('catalog', () => catalog(repo, warnings, angle))
+    angle = selected.angle
+    template = selected.template
+    sources = selected.sources
+    files = selected.files
     const questions = await investigate('research')
     plan = await step('outline', () => outline(call, context(), questions))
     if (plan.gap && files && sources.length < maxSources) {
@@ -270,6 +206,8 @@ export async function compose(session: Session, options: Options) {
       reviews.push(result)
     }
     catch (error) {
+      if (error instanceof InvalidCheckpoint)
+        throw error
       const reason = error instanceof Error
         ? error.message
         : '调用失败'

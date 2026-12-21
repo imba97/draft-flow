@@ -97,8 +97,14 @@ export async function wechat(agent: Agent) {
     force_refresh: false
   })
   const token = z.object({ access_token: id }).parse(auth).access_token
-  const call = (endpoint: Endpoint, body: object) => post(agent, endpoint, body, token)
+  return draftClient((endpoint, body) => post(agent, endpoint, body, token))
+}
+
+export function draftClient(call: (endpoint: Endpoint, body: object) => Promise<unknown>) {
   return {
+    async preflight() {
+      pageSchema.parse(await call('draft/batchget', { offset: 0, count: 1, no_content: 1 }))
+    },
     async find(title: string) {
       let offset = 0
       while (true) {

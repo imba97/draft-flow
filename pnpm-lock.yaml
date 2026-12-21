@@ -191,6 +191,9 @@ importers:
       '@ci-kit/roundtable':
         specifier: 0.6.1
         version: 0.6.1
+      '@initx-plugin/env':
+        specifier: ^0.4.4
+        version: 0.4.4(@initx-plugin/core@0.4.5(@types/node@26.6.12))(@initx-plugin/utils@0.4.5(@types/node@26.6.12))
       '@resvg/resvg-js':
         specifier: ^2.6.2
         version: 2.6.2
@@ -200,6 +203,9 @@ importers:
       fast-xml-parser:
         specifier: ^5.12.1
         version: 5.12.1
+      initx:
+        specifier: ^0.4.5
+        version: 0.4.5(@types/node@26.6.12)
       markdown-it:
         specifier: ^15.1.0
         version: 15.1.0
@@ -216,9 +222,6 @@ importers:
       '@antfu/eslint-config':
         specifier: ^10.0.0
         version: 10.0.0(@typescript-eslint/typescript-estree@8.76.0(typescript@6.0.3))(@typescript-eslint/utils@8.76.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(@vue/compiler-sfc@3.5.48)(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
-      '@initx-plugin/env':
-        specifier: ^0.4.4
-        version: 0.4.4(@initx-plugin/core@0.4.5(@types/node@26.6.12))(@initx-plugin/utils@0.4.5(@types/node@26.6.12))
       '@types/markdown-it':
         specifier: ^14.2.0
         version: 14.2.0
@@ -234,9 +237,6 @@ importers:
       esno:
         specifier: ^4.8.0
         version: 4.8.0
-      initx:
-        specifier: ^0.4.5
-        version: 0.4.5(@types/node@26.6.12)
       jiti:
         specifier: ^2.7.0
         version: 2.7.0

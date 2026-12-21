@@ -10,7 +10,7 @@ import { reviewedHash, savedArticleSchema } from '../src/editor/article.ts'
 import { save, sourceList } from '../src/editor/compose.ts'
 import { codeStructure } from '../src/render/code.ts'
 import { listStructure } from '../src/render/lists.ts'
-import { WechatRejection } from '../src/wechat/api.ts'
+import { draftClient, WechatRejection } from '../src/wechat/api.ts'
 import { renderContent } from '../src/wechat/content.ts'
 import { createDraft, prepareDraft, submitDraft, uploadDraft } from '../src/wechat/draft.ts'
 import { newsSignature } from '../src/wechat/signature.ts'
@@ -60,6 +60,7 @@ beforeEach(async () => {
     ]
   })
   api = {
+    preflight: vi.fn(async () => {}),
     find: vi.fn(async () => undefined),
     cover: vi.fn(async () => 'thumb-id'),
     figure: vi.fn(async () => image),
@@ -388,4 +389,38 @@ it('补记也核对封面和正文图地址，允许正常的尺寸改写', asyn
     }
   ]
   expect(await reconcile(api, pending)).toBe(false)
+})
+
+it('预检只读一次精简列表，投递查重仍然翻到后续页', async () => {
+  const call = vi.fn().mockResolvedValueOnce({ total_count: 101 }).mockResolvedValueOnce({
+    total_count: 2,
+    item: [
+      {
+        media_id: '1',
+        content: {
+          news_item: [
+            { title: '其他' }
+          ]
+        }
+      }
+    ]
+  }).mockResolvedValueOnce({
+    total_count: 2,
+    item: [
+      {
+        media_id: '2',
+        content: {
+          news_item: [
+            { title: '目标' }
+          ]
+        }
+      }
+    ]
+  })
+  const client = draftClient(call)
+  await client.preflight()
+  expect(call).toHaveBeenCalledTimes(1)
+  expect(call).toHaveBeenCalledWith('draft/batchget', { offset: 0, count: 1, no_content: 1 })
+  expect(await client.find('目标')).toBe('2')
+  expect(call).toHaveBeenLastCalledWith('draft/batchget', { offset: 1, count: 20, no_content: 1 })
 })

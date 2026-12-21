@@ -2,6 +2,7 @@ import type { TextCaller } from '@ci-kit/roundtable'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { checkpoint, InvalidCheckpoint, loadCheckpoint } from './checkpoint.ts'
 
 export async function save(out: string, file: string, value: unknown) {
   const path = join(out, file)
@@ -59,8 +60,16 @@ export async function journal(out: string, model: TextCaller, log: (message: str
     if (existsSync(join(dir, file))) {
       const prior = metrics.stages.find(s => s.name === name && s.ok)
       warnings.push(...(prior?.warnings ?? []))
-      log(`复用已完成阶段 · ${name}`)
-      return read(dir, file)
+      try {
+        const value = loadCheckpoint(name, await read(dir, file)) as T
+        log(`复用已完成阶段 · ${name}`)
+        return value
+      }
+      catch (error) {
+        if (error instanceof SyntaxError)
+          throw new InvalidCheckpoint(name)
+        throw error
+      }
     }
     const warningCount = warnings.length
     const start = Date.now()
@@ -68,7 +77,7 @@ export async function journal(out: string, model: TextCaller, log: (message: str
     let ok = false
     try {
       const result = await run()
-      await save(dir, file, result)
+      await save(dir, file, checkpoint(name, result))
       ok = true
       return result
     }

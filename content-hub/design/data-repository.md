@@ -1,6 +1,6 @@
 # 创作数据仓库
 
-[draft-flow-data](https://github.com/imba97/draft-flow-data) 采用 Markdown、YAML Front Matter 和 JSON 混合存储。选题和文章台账各自维护一份原始记录，索引和首页由程序生成。已接入选题、文章、状态、索引和首页读写。下文为字段示例，实际格式见 [data.ts](../../src/automation/data.ts)。运行记录目录暂不写入。
+[draft-flow-data](https://github.com/imba97/draft-flow-data) 采用 Markdown、YAML Front Matter 和 JSON 混合存储。选题和文章台账各自维护一份原始记录，索引和首页由程序生成。已接入选题、文章、状态、索引和首页读写。下文为字段示例，实际格式见 [data.ts](../../src/automation/data.ts)。程序每批最多读取 128 个 Git 对象。运行记录目录暂不写入。
 
 ## 目录与维护方式
 
@@ -13,6 +13,8 @@
 | `indexes/topics.json` | 选题编号、标题、状态、分类和文件路径 | 从选题文件生成 |
 | `indexes/articles.json` | 文章编号、标题、选题关联、角度和文件路径 | 从台账文件生成 |
 | `README.md` | 待选题导航、最近入稿和按状态统计的数量 | 从两份索引生成，链接到对应文件 |
+
+`state/delivery.json` 的 `pending` 只保存核对所需的公开元数据和校验值。`recentReleases` 最多保留最近 10 份已核实入稿的公开 Release 说明，含筛选后的圆桌讨论，供补发使用。新台账可记录文章摘要和图题，帮助识别重复角度。正文、成品图、微信素材编号和上传地址不入库。
 
 ## 选题示例
 
@@ -33,7 +35,7 @@ status: used
 
 手动灵感只通过[定期读取 Issue](topic-pool.md#定期读取-issue)收录，标记为 `manual`。`issueNumbers` 只记录通过[创建者校验](topic-pool.md#校验-issue-创建者)的来源编号。合并线索时保留这些编号，后续读取时重新校验。AI 自主发现的选题标记为 `ai`，没有关联 Issue 时可省略该字段。项目和类型不明确时可以留空，确定后再关联[选题模板](../topics/README.md)。
 
-新想法进入待选状态 `pending`。上例展示的是已入稿的 `used` 状态。退出候选的旧选题可标记为 `archived`，合并时保留目标选题编号。具体取舍见[选题池](topic-pool.md)。
+新想法进入待选状态 `pending`。上例展示的是已入稿的 `used` 状态。审核未通过或核心材料不足时标记为 `failed`，保存失败来源版本和公开建议。退出候选的旧选题可标记为 `archived`，合并时保留目标选题编号。具体取舍见[选题池](topic-pool.md)。
 
 ## 文章记录示例
 

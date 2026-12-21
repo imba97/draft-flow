@@ -24,6 +24,29 @@ export interface Store {
   commit: (changes: Map<string, string>, subject: string) => void
 }
 
+const managed = /^(?:topics\/TP-\d+\.md|articles\/DF-\d+\.json|state\/delivery\.json|indexes\/(?:topics|articles)\.json|README\.md)$/
+
+// Git 的批量协议按字节计长。按完整对象读取，保留中文、多行内容和文件末尾换行。
+export function readBatch(paths: string[], bytes: Buffer) {
+  const files = new Map<string, string>()
+  let offset = 0
+  for (const path of paths) {
+    const end = bytes.indexOf(10, offset)
+    const header = /^[a-f0-9]+ blob (\d+)$/.exec(bytes.toString('ascii', offset, end))
+    if (end < 0 || !header)
+      throw new Error('数据仓库对象缺失')
+    offset = end + 1
+    const next = offset + Number(header[1])
+    if (bytes[next] !== 10)
+      throw new Error('数据仓库对象不完整')
+    files.set(path, bytes.toString('utf8', offset, next))
+    offset = next + 1
+  }
+  if (offset !== bytes.length)
+    throw new Error('数据仓库批量响应异常')
+  return files
+}
+
 export async function withStore<T>(work: (store: Store) => Promise<T>) {
   const token = dataToken()
   const dir = await mkdtemp(join(tmpdir(), 'draft-flow-data-'))
@@ -76,16 +99,20 @@ export async function withStore<T>(work: (store: Store) => Promise<T>) {
       ], undefined, true)
       head = git(['rev-parse', 'FETCH_HEAD']).trim()
       git(['read-tree', head])
-      for (const path of git(['ls-tree', '-r', '--name-only', head]).trim().split('\n')) {
-        if (/^(?:topics\/TP-\d+\.md|articles\/DF-\d+\.json|state\/delivery\.json|indexes\/(?:topics|articles)\.json|README\.md)$/.test(path))
-          files.set(path, git(['show', `${head}:${path}`]))
+      const paths = git(['ls-tree', '-r', '--name-only', head]).split('\n').filter(path => managed.test(path))
+      for (let start = 0; start < paths.length; start += 128) {
+        const batch = paths.slice(start, start + 128)
+        const query = batch.map(path => `${head}:${path}\n`).join('')
+        const bytes = Buffer.from(git(['cat-file', '--batch'], query))
+        for (const [path, text] of readBatch(batch, bytes))
+          files.set(path, text)
       }
     }
     function commit(changes: Map<string, string>, subject: string) {
       for (const [path, text] of changes) {
         if (files.get(path) === text)
           continue
-        if (!/^(?:topics\/TP-\d+\.md|articles\/DF-\d+\.json|state\/delivery\.json|indexes\/(?:topics|articles)\.json|README\.md)$/.test(path))
+        if (!managed.test(path))
           throw new Error('数据文件路径不合法')
         const sha = git(['hash-object', '-w', '--stdin'], text).trim()
         git([

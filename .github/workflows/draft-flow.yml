@@ -36,6 +36,13 @@ jobs:
     if: github.repository == 'imba97/draft-flow' && github.ref == 'refs/heads/main' && github.actor == 'imba97'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      DRAFT_MODE: >-
+        ${{ inputs.mode ||
+            (github.event.schedule == '17 * * * *' && 'issues') ||
+            (github.event.schedule == '35 22 * * *' && 'discover') ||
+            (github.event.schedule == '45 23 * * 0' && 'organize') ||
+            (github.event.schedule == '0 1 * * 2,6' && 'create') || 'invalid' }}
     outputs:
       release: ${{ steps.run.outputs.release }}
     steps:
@@ -46,27 +53,23 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - name: 安装依赖和中文字体
+      - name: 初始化运行依赖
         run: |
           npm install -g pnpm@12.30.1
-          pnpm install --frozen-lockfile
-          # 首次启动会安装管理插件，在读取真实凭据前完成初始化。
+          pnpm install --frozen-lockfile --prod --ignore-scripts
           INITX_ENV_TOKEN=placeholder node_modules/.bin/ix -y env profile status --offline
+          bash -n scripts/automation.sh
+          node --input-type=module -e "await import('./src/automation/job.ts')"
+      - name: 安装创作字体
+        if: env.DRAFT_MODE == 'create'
+        run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-      - name: 校验
-        run: pnpm check
       - name: 执行任务
         id: run
         env:
           INITX_ENV_TOKEN: ${{ secrets.INITX_ENV_TOKEN }}
           PUBLIC_GITHUB_TOKEN: ${{ github.token }}
-          DRAFT_MODE: >-
-            ${{ inputs.mode ||
-                (github.event.schedule == '17 * * * *' && 'issues') ||
-                (github.event.schedule == '35 22 * * *' && 'discover') ||
-                (github.event.schedule == '45 23 * * 0' && 'organize') ||
-                (github.event.schedule == '0 1 * * 2,6' && 'create') || 'invalid' }}
           DRAFT_TOPIC: ${{ inputs.topic }}
           DRAFT_INSTRUCTION: ${{ inputs.instruction }}
           DRAFT_ROUNDTABLE: ${{ inputs.roundtable }}

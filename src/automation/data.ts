@@ -145,11 +145,17 @@ export function persist(store: Store, book: Book, subject: string) {
   for (const t of topics) files.set(`topics/${t.id}.md`, formatTopic(t))
   for (const a of articles) put(`articles/${a.id}.json`, a)
   put('state/delivery.json', state.parse(book.state))
+  const byTopic = new Map<string, string[]>()
+  for (const a of articles) {
+    if (!byTopic.has(a.topicId))
+      byTopic.set(a.topicId, [])
+    byTopic.get(a.topicId)!.push(a.id)
+  }
   put('indexes/topics.json', topics.map(t => ({
     id: t.id,
     title: t.title,
     status: t.status,
-    articles: articles.filter(a => a.topicId === t.id).map(a => a.id)
+    articles: byTopic.get(t.id) ?? []
   })))
   put('indexes/articles.json', articles)
   const pending = topics.filter(t => t.status === 'pending')

@@ -18,7 +18,7 @@
 
 ## 从选题到审稿
 
-以下文档供编辑查阅，尚未接入自动创作流程。
+以下文档供编辑查阅。程序按阶段执行研究和审核，未直接将三份全文放入提示词。
 
 1. [按需研究项目](research/sources.md)　确定需要核实的问题，判断什么时候查源码、测试或版本记录。
 2. [写前材料单与实例](research/brief.md)　用 draft-flow 的微信投递流程演示如何从证据确定文章范围。
@@ -26,11 +26,12 @@
 
 ## 提示词与圆桌
 
-程序会将写作规则与当前阶段的提示词组合使用。作者偏好、改稿示例和选题模板目前供查阅，程序尚未自动加载。
+程序会将写作规则与当前阶段的提示词组合使用。[编辑模块](../src/editor/guidance.ts)按作者偏好中的 `stages` 标记提取对应章节。选题时读取八种模板的名称和简介，后续使用选中模板。改稿示例供人工查阅。
 
 | 阶段 | 运行时读取的文档 |
 | --- | --- |
 | 选题 | [选择候选和角度](prompts/select.md) |
+| 查证与大纲 | [研究](prompts/research.md) · [大纲](prompts/outline.md) |
 | 初稿与修订 | [写稿](prompts/write.md) |
 | 事实与文风审核 | [审核](prompts/review.md) |
 | 万事屋素材场和成稿场 | [圆桌配置](roundtable/desk/table.md) · [银时](roundtable/desk/seats/01-gintoki.md) · [新八](roundtable/desk/seats/02-shinpachi.md) · [神乐](roundtable/desk/seats/03-kagura.md) |

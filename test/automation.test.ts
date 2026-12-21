@@ -1,11 +1,12 @@
 import type { Store } from '../src/automation/repo.ts'
 import type { Client } from '../src/wechat/api.ts'
+import { Buffer } from 'node:buffer'
 import { expect, it, vi } from 'vitest'
 import { hash, loadBook, persist } from '../src/automation/data.ts'
 import { reconcile, settle, signature } from '../src/automation/delivery.ts'
 import { syncIssues } from '../src/automation/issues.ts'
 import { nextStep } from '../src/automation/job.ts'
-import { base, endpoint } from '../src/automation/repo.ts'
+import { base, endpoint, readBatch } from '../src/automation/repo.ts'
 import { changed, discover, evaluation, history, matchIdeas, organize, reopen, version } from '../src/automation/topics.ts'
 
 function empty(): Store {
@@ -278,4 +279,16 @@ it('批量匹配覆盖前六十条以外的材料，优先取回同项目历史'
     }))
   ]
   expect(history(book, [c])[0]?.highlights).toEqual(['原有用法'])
+})
+
+it('批量读取按字节拆分 Git 对象，拒绝缺失、截断和多余响应', () => {
+  const paths = ['topics/TP-001.md', 'articles/DF-001.json']
+  const bodies = ['多行中文\n\n下一段\n', '{"title":"示例"}']
+  const bytes = Buffer.from(bodies.map(s => `a123 blob ${Buffer.byteLength(s)}\n${s}\n`).join(''))
+  expect([
+    ...readBatch(paths, bytes).values()
+  ]).toEqual(bodies)
+  expect(() => readBatch(paths, Buffer.from('abc missing\n'))).toThrow('缺失')
+  expect(() => readBatch(paths, bytes.subarray(0, -1))).toThrow('不完整')
+  expect(() => readBatch(paths.slice(0, 1), bytes)).toThrow('异常')
 })

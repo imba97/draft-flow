@@ -13,7 +13,7 @@ ix=node_modules/.bin/ix
 stage=prepare
 for ((i=0; i<10; i++)); do
   echo "执行阶段 $stage"
-  task=(env -u INITX_ENV_TOKEN node_modules/.bin/esno scripts/job.ts "$stage")
+  task=(env -u INITX_ENV_TOKEN node scripts/job.ts "$stage")
   case "$stage" in
     prepare|save|reserve|rejected|settle)
       "$ix" -y env run draft-flow-data --config initx-env.config.ts -- "${task[@]}" ;;
