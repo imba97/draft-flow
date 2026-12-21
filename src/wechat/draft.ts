@@ -8,6 +8,7 @@ import { plainText } from '../collect/sources.ts'
 import { blockingIssues, excerpt, reviewedHash, savedArticleSchema, verify } from '../editor/article.ts'
 import { sourceList } from '../editor/compose.ts'
 import { approved } from '../editor/review.ts'
+import { codeStructure } from '../render/code.ts'
 import { listStructure } from '../render/lists.ts'
 import { imageBytes, media } from '../render/media.ts'
 import { wechat } from './api.ts'
@@ -66,6 +67,7 @@ function matchesLayout(html: string, sent: string, images: string[]) {
   const key = (url: URL) => url.hostname + url.pathname.replace(/\/\d+$/, '')
   try {
     return JSON.stringify(listStructure(html)) === JSON.stringify(listStructure(sent))
+      && JSON.stringify(codeStructure(html)) === JSON.stringify(codeStructure(sent))
       && tags.length === images.length && tags.every((tag, i) => {
       const src = tag.match(/\s(?:data-)?src=["']([^"']+)["']/i)?.[1]
       return src && key(new URL(src)) === key(new URL(images[i]!))

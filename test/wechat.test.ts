@@ -5,8 +5,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { signature } from '../src/automation/delivery.ts'
 import { reviewedHash, savedArticleSchema } from '../src/editor/article.ts'
 import { save, sourceList } from '../src/editor/compose.ts'
+import { codeStructure } from '../src/render/code.ts'
 import { listStructure } from '../src/render/lists.ts'
 import { renderContent } from '../src/wechat/content.ts'
 import { createDraft, prepareDraft } from '../src/wechat/draft.ts'
@@ -209,8 +211,68 @@ it('嵌套列表保留起始序号，代码块中的换行不受影响', () => {
     ['ol', '3'],
     ['ul', '1']
   ])
-  expect(html).toContain('first\n  second')
+  expect(html).toContain('first<br>&nbsp;&nbsp;second')
   expect(() => listStructure('<ol><li><br></li></ol>')).toThrow('空项')
+})
+
+it('微信代码块显式分行，保留空行、缩进和转义，行内代码不受影响', () => {
+  const body = [
+    '`inline`',
+    '',
+    '~~~ts',
+    'const md = new MarkdownIt()',
+    '',
+    'md.use(plugin, {',
+    '\tname: "<br> & <script>"',
+    '})',
+    '~~~',
+    '',
+    '    one',
+    '      two  columns'
+  ].join('\r\n')
+  const html = renderContent({
+    article: { ...article, body, figure: null },
+    sources,
+    extra: []
+  })
+  expect(html).toContain('class="language-ts">const md = new MarkdownIt()<br><br>md.use(plugin, {<br>')
+  expect(html).toContain('&lt;br&gt; &amp; &lt;script&gt;')
+  expect(html).toContain('>inline</code>')
+  expect(codeStructure(html).map(block => block.replaceAll('\u00A0', ' '))).toEqual([
+    'const md = new MarkdownIt()\n\nmd.use(plugin, {\n    name: "<br> & <script>"\n})',
+    'one\n  two  columns'
+  ])
+})
+
+it.each(['换行', '缩进'])('代码%s丢失时，微信回读和自动补记都无法核实入稿', async (lost) => {
+  const draft = await prepareDraft(dir)
+  draft.copy.article.body += '\n\n~~~js\ncall({\n  key: true\n})\n~~~'
+  const damage = (html: string) => lost === '换行'
+    ? html.replace('<br>', '\n')
+    : html.replace('&nbsp;', '')
+  api.read = async () => [
+    {
+      ...sent,
+      content: damage(sent.content)
+    }
+  ]
+  await expect(createDraft(api, draft, dir)).rejects.toThrow('回读')
+  const digest = (html: string) => signature(sent.title, sent.author, sent.content_source_url!, html)
+  expect(digest(damage(sent.content))).not.toEqual(digest(sent.content))
+  expect(await readFile(join(dir, 'wechat.json'), 'utf8')).toContain('created')
+})
+
+it('允许微信规范化换行标签和不换行空格的编码', async () => {
+  const draft = await prepareDraft(dir)
+  draft.copy.article.body += '\n\n~~~js\ncall({\n  key: true\n})\n~~~'
+  api.read = async () => [
+    {
+      ...sent,
+      content: sent.content.replaceAll('<br>', '<br />').replaceAll('&nbsp;', '\u00A0')
+    }
+  ]
+  await createDraft(api, draft, dir)
+  expect(await readFile(join(dir, 'wechat.json'), 'utf8')).toContain('verified')
 })
 
 it('草稿回读插入空 li 即使纯文本相同也不能通过', async () => {

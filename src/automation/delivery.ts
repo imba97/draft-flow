@@ -2,6 +2,7 @@ import type { Client } from '../wechat/api.ts'
 import type { prepareDraft } from '../wechat/draft.ts'
 import type { Book, State } from './data.ts'
 import { plainText } from '../collect/sources.ts'
+import { codeStructure } from '../render/code.ts'
 import { listStructure } from '../render/lists.ts'
 import { renderContent } from '../wechat/content.ts'
 import { hash } from './data.ts'
@@ -13,6 +14,7 @@ export function signature(title: string, author: string, source: string, html: s
     source,
     plainText(html).replace(/\s+/g, ''),
     listStructure(html),
+    ...codeStructure(html),
     html.match(/<img\b/gi)?.length ?? 0
   ])
 }

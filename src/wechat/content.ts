@@ -14,11 +14,24 @@ const styles: Record<string, string> = {
   h3: 'font-size:17px;font-weight:bold;margin:24px 0 12px;color:#12675e;',
   strong: 'color:#12675e;font-weight:bold;',
   blockquote: 'margin:16px 0;padding:12px 16px;border-left:4px solid #18887d;background:#eff7f5;',
-  pre: 'margin:18px 0;padding:14px;border-radius:8px;background:#13263a;color:#f1f7ff;white-space:pre-wrap;word-break:break-all;font:13px/1.65 monospace;'
+  pre: 'margin:18px 0;padding:14px;border-radius:8px;background:#13263a;color:#f1f7ff;white-space:pre-wrap;text-align:left;word-break:normal;overflow-wrap:anywhere;font:13px/1.65 monospace;'
 }
 
 md.renderer.rules.code_inline = (tokens, i) =>
   `<code style="font-family:monospace;background:#eef5f3;padding:2px 4px;color:#12675e;word-break:break-all;">${esc(tokens[i]!.content)}</code>`
+
+// 保留代码里的空行和缩进。Markdown 解析器补在块末的一个换行无需显示。
+md.renderer.rules.code_block = (tokens, i) => {
+  const token = tokens[i]!
+  const language = token.info.trim().split(/\s+/)[0]
+  const attr = language
+    ? ` class="language-${esc(language)}"`
+    : ''
+  const lines = token.content.replace(/\n$/, '').split('\n').map(line =>
+    md.utils.escapeHtml(line.replaceAll('\t', '    ')).replace(/^ +| {2,}/g, spaces => '&nbsp;'.repeat(spaces.length)))
+  return `<pre><code${attr}>${lines.join('<br>')}</code></pre>\n`
+}
+md.renderer.rules.fence = md.renderer.rules.code_block
 
 export interface Copy {
   article: Article
