@@ -1,5 +1,10 @@
 name: Draft Flow
 on:
+  schedule:
+    - cron: '17 * * * *'
+    - cron: '35 22 * * *'
+    - cron: '45 23 * * 0'
+    - cron: '0 1 * * 2,6'
   workflow_dispatch:
     inputs:
       mode:
@@ -53,7 +58,12 @@ jobs:
         env:
           INITX_ENV_TOKEN: ${{ secrets.INITX_ENV_TOKEN }}
           PUBLIC_GITHUB_TOKEN: ${{ github.token }}
-          DRAFT_MODE: ${{ inputs.mode }}
+          DRAFT_MODE: >-
+            ${{ inputs.mode ||
+                (github.event.schedule == '17 * * * *' && 'issues') ||
+                (github.event.schedule == '35 22 * * *' && 'discover') ||
+                (github.event.schedule == '45 23 * * 0' && 'organize') ||
+                (github.event.schedule == '0 1 * * 2,6' && 'create') || 'invalid' }}
           DRAFT_TOPIC: ${{ inputs.topic }}
           DRAFT_INSTRUCTION: ${{ inputs.instruction }}
           DRAFT_ROUNDTABLE: ${{ inputs.roundtable }}
