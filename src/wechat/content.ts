@@ -1,11 +1,11 @@
 import type { Article, EvidenceSource } from '../editor/article.ts'
 import type { Line } from '../editor/desk.ts'
 import { Buffer } from 'node:buffer'
-import { publicSources } from '../collect/research.ts'
 import { escapeText as esc } from '../render/graphics.ts'
 import { compactLists, listStructure } from '../render/lists.ts'
 import { articleMarkdown } from '../render/markdown.ts'
 import { media, renderParts } from '../render/media.ts'
+import { readingList } from '../render/reading.ts'
 
 const md = articleMarkdown()
 const styles: Record<string, string> = {
@@ -46,12 +46,11 @@ export function renderContent({ article, sources, extra }: Copy, image?: string 
   const aside = extra.length
     ? `<h3 style="${styles.h3}">万事屋有话说 · AI 圆桌</h3>${extra.map(l => `<p style="${styles.p}"><strong>${esc(l.name)}</strong>&emsp;${esc(l.content)}</p>`).join('')}`
     : ''
-  // 普通公众号正文的外链可能失效，保留可复制的原始地址。
-  const links = publicSources(sources).map(({ title, url }) => {
-    const link = url.replace(/^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/HEAD\/README\.md$/, 'https://github.com/$1')
-    return `<p style="margin:10px 0;word-break:break-all;">${esc(title)}<br>${esc(link)}</p>`
-  }).join('')
-  const footer = `<section style="margin-top:36px;padding-top:14px;border-top:1px solid #dde6e6;font-size:13px;color:#657578;">延伸阅读${links}</section>`
+  const links = readingList(sources).map(({ title, url }) =>
+    `<p style="margin:10px 0;word-break:break-all;">${esc(title)}<br>${esc(url)}</p>`).join('')
+  const footer = links
+    ? `<section style="margin-top:36px;padding-top:14px;border-top:1px solid #dde6e6;font-size:13px;color:#657578;">延伸阅读${links}</section>`
+    : ''
   const content = `<section style="font-size:16px;line-height:1.85;color:#243445;padding:0 6px;">${body}${aside}${footer}</section>`
   if (content.length >= 20000 || Buffer.byteLength(content) >= 1000000)
     throw new Error('排版后正文超过微信限制')

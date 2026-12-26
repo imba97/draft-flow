@@ -133,6 +133,27 @@ export function blockingIssues(article: Article, sources: EvidenceSource[], extr
     ])
   ].join('\n')
   const issues = staleTimeIssues(copy, sources, authorDate(new Date()))
+  const fields = [
+    ['标题', article.title],
+    ['摘要', article.summary],
+    [
+      '封面',
+      article.cover.join(' ')
+    ],
+    ['封面小字', article.coverFeature ?? ''],
+    ...figures(article).map(f => [
+      '图示',
+      [
+        f.title,
+        ...f.steps.flatMap(s => [s.label, s.detail])
+      ].join(' ')
+    ]),
+    ...extra.map(line => ['彩蛋', line.content])
+  ]
+  for (const [field, text] of fields) {
+    if (text && /\[[^\]]+\]\\?\(|<a\s|\*\*[^*]+\*\*|\x60[^\x60]+\x60/i.test(text))
+      issues.push(`${field}只写纯文本，移除 Markdown 和链接标记`)
+  }
   const cover = [...article.cover, article.coverFeature].join('').replace(/[\s\p{P}]/gu, '')
   if (/记录开发也?记录折腾|imba97devnotes/i.test(cover))
     issues.push('封面删除固定口号和栏目名，只保留本篇主题、用途和特性')

@@ -2,7 +2,6 @@ import type { Edition, Meeting } from '../editor/compose.ts'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import { publicSources } from '../collect/research.ts'
 import { excerpt, savedArticleSchema } from '../editor/article.ts'
 import { save } from '../editor/compose.ts'
 import { banner } from '../editor/desk.ts'
@@ -10,8 +9,9 @@ import { measure } from '../editor/plan.ts'
 import { scopeSummary } from '../editor/scope.ts'
 import { renderContent } from '../wechat/content.ts'
 import { escapeText as esc, graphics } from './graphics.ts'
-import { renderMarkdown } from './markdown.ts'
+import { renderMarkdown, withoutLinks } from './markdown.ts'
 import { imageBytes, marker, media, renderParts } from './media.ts'
+import { readingList } from './reading.ts'
 
 function meetingHtml(meeting: Meeting) {
   const lines = meeting.lines.map(({ name, content }) =>
@@ -102,7 +102,11 @@ export async function render(edition: Edition, out: string) {
       ? ''
       : `<figcaption>${esc(item.title)}</figcaption>`}</figure>`
   })
-  const links = publicSources(sources).map(s => `<li><a href="${esc(s.url)}">${esc(s.title)}</a></li>`)
+  const reading = readingList(sources)
+  const links = reading.map(s => `<li>${esc(s.title)}<br>${esc(s.url)}</li>`)
+  const footer = links.length
+    ? `<footer><h3>延伸阅读</h3><ol>${links.join('')}</ol></footer>`
+    : ''
   const desk = meetings.length
     ? `<section id="desk"><small>AI ROUNDTABLE</small>
     <h2>万事屋编辑室</h2>
@@ -120,12 +124,15 @@ export async function render(edition: Edition, out: string) {
 <img alt="${esc([...article.cover, article.coverFeature].filter(Boolean).join(' '))}" src="images/cover.png">
 <h1>${title}</h1><small>${esc(article.author)}&emsp; /&emsp; 开发手记</small>
 ${body}${aside}
-<footer><h3>延伸阅读</h3><ol>${links.join('')}</ol></footer></article>
+${footer}</article>
 ${desk}${notes(edition, draftHtml)}
 </main></body></html>`
   await writeFile(join(out, 'preview.html'), html)
-  const refs = publicSources(sources).map(s => `- [${esc(s.title)}](<${s.url}>)`).join('\n')
-  const markdown = renderParts(article.body, part => part, i => `![${items[i]!.title.replace(/[[\]]/g, '')}](${items[i]!.file})`)
+  const refs = reading.map(s => `${esc(s.title)}  \n${s.url}`).join('\n\n')
+  const readingText = refs
+    ? `\n\n## 延伸阅读\n\n${refs}`
+    : ''
+  const markdown = renderParts(article.body, withoutLinks, i => `![${items[i]!.title.replace(/[[\]]/g, '')}](${items[i]!.file})`)
   const tail = extra.length
     ? `\n\n## 万事屋有话说 · AI 圆桌\n\n${extra.map(l => `**${l.name}** ${l.content}`).join('\n\n')}`
     : ''
@@ -133,7 +140,7 @@ ${desk}${notes(edition, draftHtml)}
     ? markdown
     : esc(markdown).replaceAll('![', '\\![')
   const notice = ok ? '' : '> 审核未通过，仅供核对。\n\n'
-  await writeFile(join(out, 'article.md'), `${notice}# ${esc(article.title)}\n\n${article.author}\n\n${copy}${tail}\n\n## 延伸阅读\n\n${refs}\n`)
+  await writeFile(join(out, 'article.md'), `${notice}# ${esc(article.title)}\n\n${article.author}\n\n${copy}${tail}${readingText}\n`)
   if (meetings.length) {
     const records = meetings.map(m =>
       `## ${m.title}\n\n${m.lines.map(l => `**${l.name}** ${l.content}`).join('\n\n') || '本场没有有效发言。'}`)
