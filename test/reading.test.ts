@@ -18,23 +18,45 @@ const source = {
   body: '使用说明'
 }
 const body = `项目地址：${link}`
+const label = `GitHub 开源：${name}`
 const post = savedArticleSchema.parse({
   ...article,
   body: article.body.replace('[[figure]]', body),
   figure: null
 })
 
-it('正文只显示仓库名，文末标题和网址分行显示，微信没有锚点', () => {
+it('单列仓库时使用 GitHub 开源标注，文末标题和网址分行显示，微信没有锚点', () => {
   const html = renderContent({
     article: post,
     sources: [...sources, source, source],
     extra: []
   })
-  expect(html).toContain(`项目地址：${name}`)
+  expect(html).toContain(label)
+  expect(html).not.toContain('项目地址')
   expect(html).not.toMatch(/<a\b|href=|\]\(/)
   expect(html.split('延伸阅读')[0]).not.toContain(url)
   expect(html).toContain(`${name} README<br>${url}`)
   expect(html.split(url)).toHaveLength(2)
+})
+
+it.each([
+  body,
+  `项目地址：${name}`,
+  `项目地址: ${url}.git`,
+  String.raw`项目地址：[${name}]\(https\://github.com/${name}\)`,
+  label
+])('统一仓库行并保持重复排版结果一致 %s', (line) => {
+  expect(withoutLinks(line)).toBe(label)
+  expect(renderMarkdown(line)).toBe(`<p>${label}</p>\n`)
+})
+
+it('不主动添加仓库行，也不改写普通句子、其他站点或代码块', () => {
+  const text = `用过 ${name}。\n\n原文中的项目地址：${name}\n\n项目地址：https://example.org/demo`
+  expect(withoutLinks(text)).toBe(text)
+  expect(renderMarkdown(text)).not.toContain('GitHub 开源')
+  const code = `~~~md\n${body}\n~~~`
+  expect(withoutLinks(code)).toBe(code)
+  expect(renderMarkdown(code)).toContain(body)
 })
 
 it('支持引用式、转义括号、带括号的网址和链接中的强调', () => {
@@ -88,11 +110,13 @@ it('本地成稿与微信排版保持一致，内部审核导航独立保留', a
   }, out)
   const page = await readFile(join(out, 'preview.html'), 'utf8')
   const main = page.split('<article id="article">')[1]!.split('</article>')[0]!
+  expect(main).toContain(label)
   expect(main).not.toMatch(/href=|\]\(/)
   expect(main).toContain(`${name} README<br>${url}`)
   expect(page).toContain('href="#review"')
   for (const file of ['article.md', 'wechat.html']) {
     const text = await readFile(join(out, file), 'utf8')
+    expect(text).toContain(label)
     expect(text).not.toContain(link)
     expect(text).toContain(url)
   }
