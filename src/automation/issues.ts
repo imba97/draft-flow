@@ -95,7 +95,14 @@ export async function syncIssues(store: Store, book: Book, request = github) {
     const comments = await pages(`${path}/comments`, request)
     const receipt = `已收录到选题池，查看 [${t.id}](${link})`
     const found = comments.some(c => z.object({
-      user: owner,
+      user: z.union([
+        owner,
+        z.object({
+          id: z.literal(41898282),
+          login: z.literal('github-actions[bot]'),
+          type: z.literal('Bot')
+        })
+      ]),
       body: z.literal(receipt)
     }).safeParse(c).success)
     if (!found)

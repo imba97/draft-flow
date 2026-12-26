@@ -42,7 +42,10 @@ const post = {
   draftedAt: '2026-01-01'
 }
 
-it('只收录作者本人，落库后回执，重复运行不重复回复', async () => {
+it.each([
+  issue.user,
+  { login: 'github-actions[bot]', id: 41898282, type: 'Bot' }
+])('只收录作者本人，落库后回执，重复运行不重复回复 $login', async (user) => {
   const store = empty()
   let replies = 0
   const comments: unknown[] = []
@@ -68,7 +71,7 @@ it('只收录作者本人，落库后回执，重复运行不重复回复', asyn
     expect(store.files.has('topics/TP-001.md')).toBe(true)
     if (method === 'POST') {
       replies++
-      comments.push({ ...data, user: issue.user })
+      comments.push({ ...data, user })
       return {}
     }
     if (path.includes('comments'))

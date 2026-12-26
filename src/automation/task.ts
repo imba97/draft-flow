@@ -1,5 +1,6 @@
 import type { Candidate } from '../collect/sources.ts'
 import type { Book } from './data.ts'
+import type { baseline } from './merge-ideas.ts'
 import type { Store } from './repo.ts'
 import { writeFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -22,6 +23,7 @@ interface Plan {
   run: string
   book: Book
   before: string
+  baseline: ReturnType<typeof baseline>
   explicit: boolean
   candidates: Candidate[]
   notes?: string

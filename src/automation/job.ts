@@ -10,6 +10,7 @@ import { read, save } from '../editor/session.ts'
 import { hash, loadBook, persist } from './data.ts'
 import { settle } from './delivery.ts'
 import { syncIssues } from './issues.ts'
+import { baseline, mergeIdeas } from './merge-ideas.ts'
 import { findRelease, releaseRecord, rememberRelease } from './release.ts'
 import { withStore } from './repo.ts'
 import { report } from './summary.ts'
@@ -63,6 +64,7 @@ async function prepare(store: Store) {
     else report('已核对的开放 Issue 数量', await syncIssues(store, book))
     return route('done')
   }
+  const original = baseline(book)
   const explicit = Boolean(topic)
   let candidates: Candidate[] = []
   if (mode === 'create' && !book.state.pending && book.state.lastRun !== run && !(scheduled && book.state.paused)) {
@@ -94,6 +96,7 @@ async function prepare(store: Store) {
     run,
     book,
     before: snapshot(store),
+    baseline: original,
     explicit,
     candidates
   })
@@ -103,7 +106,7 @@ async function prepare(store: Store) {
 async function sync(store: Store, action: string) {
   const task = await plan()
   if (task.before !== snapshot(store))
-    throw new Error('远程台账已变化，停止并重新核对')
+    mergeIdeas(task.book, loadBook(store), task.baseline)
   if (action === 'reserve' && !task.book.state.pending?.mediaVerified)
     throw new Error('缺少素材校验值')
   persist(store, task.book, action === 'reserve'

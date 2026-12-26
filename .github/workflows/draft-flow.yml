@@ -1,7 +1,6 @@
 name: Draft Flow
 on:
   schedule:
-    - cron: '17 * * * *'
     - cron: '0 1 * * 2,6'
   workflow_dispatch:
     inputs:
@@ -37,7 +36,6 @@ jobs:
     env:
       DRAFT_MODE: >-
         ${{ inputs.mode ||
-            (github.event.schedule == '17 * * * *' && 'issues') ||
             (github.event.schedule == '0 1 * * 2,6' && 'create') || 'invalid' }}
     outputs:
       release: ${{ steps.run.outputs.release }}
