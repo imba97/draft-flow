@@ -7,6 +7,7 @@ import { excerpt, savedArticleSchema } from '../editor/article.ts'
 import { save } from '../editor/compose.ts'
 import { banner } from '../editor/desk.ts'
 import { measure } from '../editor/plan.ts'
+import { scopeSummary } from '../editor/scope.ts'
 import { renderContent } from '../wechat/content.ts'
 import { escapeText as esc, graphics } from './graphics.ts'
 import { renderMarkdown } from './markdown.ts'
@@ -23,6 +24,16 @@ function notes(edition: Edition, draftHtml: string) {
   const list = (items: string[]) => items.map(item => `<li>${esc(item)}</li>`).join('')
   const checks = reviews.map(r => `<h3>第 ${r.round} 轮 · ${r.pass ? '通过' : '未通过'}</h3>
     <p>${esc(r.note)}</p>
+    ${r.coverage
+      ? `<details><summary>${scopeSummary(r.coverage)}</summary><ul>${list(([
+        ['实际变更', r.coverage.changed],
+        ['删除', r.coverage.removed],
+        ['关联复核', r.coverage.affected],
+        ['本轮核对', r.coverage.checked],
+        ['沿用', r.coverage.reused],
+        ['未审', r.coverage.unchecked]
+      ] as const).map(([label, ids]) => `${label} · ${ids.join('、') || '无'}`))}</ul></details>`
+      : ''}
     ${r.coreGap
       ? `<p>核心素材不足 · ${esc(r.coreGap)}</p>`
       : ''}

@@ -8,7 +8,7 @@ import lengths from '../../content-hub/writing/lengths.json' with { type: 'json'
 import { supplement } from '../collect/research.ts'
 import { marker } from '../render/media.ts'
 import { relevant } from './context.ts'
-import { preferences } from './guidance.ts'
+import { preferences, standards } from './guidance.ts'
 import { ask } from './model.ts'
 
 const md = new MarkdownIt()
@@ -86,6 +86,7 @@ export async function outline(call: TextCaller, context: Context, questions: str
     : outlineSchema
   const plan = await ask(call, [
     preferences('outline'),
+    standards(),
     prompt('outline')
   ].join('\n'), {
     ...context,

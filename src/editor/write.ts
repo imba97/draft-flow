@@ -5,7 +5,6 @@ import type { Context, Outline } from './plan.ts'
 import type { Review } from './review.ts'
 import { z } from 'zod'
 import { articleSchema, figureSchema, layoutIssue, rules, validBranch } from './article.ts'
-import { relevant } from './context.ts'
 import { preferences } from './guidance.ts'
 import { ask } from './model.ts'
 import { measure, shortfall } from './plan.ts'
@@ -31,15 +30,7 @@ export async function writeBody(call: TextCaller, task: Assignment) {
   let feedback = ''
   let best = ''
   const { sources, outline, previous, review, ...other } = task
-  const focus = [
-    task.angle,
-    ...outline.sections.map(s => s.focus),
-    review?.note,
-    review?.research,
-    ...review?.issues.map(i => i.fix) ?? [],
-    ...task.confirmed?.map(f => f.reason) ?? []
-  ].join(' ')
-  const material = relevant(sources, focus, previous ? 10800 : 14600)
+  const material = sources
   const photos = sources.flatMap(s => s.photos?.map(p => p.id) ?? [])
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = await call({
@@ -89,7 +80,7 @@ const details = articleSchema.pick({
 })
 
 export async function describe(call: TextCaller, task: Assignment, body: string) {
-  const quotes = passages(relevant(task.sources, body, 11500))
+  const quotes = passages(task.sources)
   if (quotes.length < 2)
     throw new Error('可供核对的原文片段不足')
   const base = details.extend({

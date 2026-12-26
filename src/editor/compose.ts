@@ -14,7 +14,8 @@ import { ask } from './model.ts'
 import { maxSources, measure, outline, research } from './plan.ts'
 import { restore } from './restore.ts'
 import { confirmed, phases } from './review.ts'
-import { locate, reviseParts } from './revise.ts'
+import { locate, manualTargets, reviseParts } from './revise.ts'
+import { scopeSummary } from './scope.ts'
 import { select } from './select.ts'
 import { journal, save } from './session.ts'
 import { describe, writeBody } from './write.ts'
@@ -105,6 +106,7 @@ export async function compose(session: Session, options: Options) {
     return questions
   }
 
+  let manualRound = 0
   async function write(name: string, previous?: Article, comments?: Line[]) {
     const assignment = {
       ...context(),
@@ -118,11 +120,26 @@ export async function compose(session: Session, options: Options) {
       return step(name, () => ask(call, rules('write'), assignment, articleSchema))
     }
     const task = { ...assignment, outline: plan }
-    const scope = revise
-      ? undefined
-      : locate(task)
+    if (revise && instruction && previous && task.review?.coverage && reviews.length === manualRound) {
+      const { targets } = await step(`${name}-scope`, () => manualTargets(call, task))
+      task.review = {
+        ...task.review,
+        issues: [
+          ...task.review.issues,
+          ...targets.map((target, index) => ({
+            number: `M${index + 1}`,
+            id: `手动修订${index + 1}`,
+            severity: '修订' as const,
+            target,
+            reason: '按作者要求修订',
+            fix: instruction
+          }))
+        ]
+      }
+    }
+    const scope = locate(task)
     if (scope) {
-      log('只修订已定位的字段，随后复核完整稿件')
+      log('只修订已定位的字段，随后核对改动及关联内容')
       return step(`${name}-local`, () => reviseParts(call, task, scope))
     }
     const body = await step(`${name}-body`, () => writeBody(call, task))
@@ -140,6 +157,7 @@ export async function compose(session: Session, options: Options) {
     files = prior.files
     plan = prior.plan
     reviews.push(...prior.reviews)
+    manualRound = reviews.length
   }
   else {
     const selected = await select(session, options, call, step, meeting, warnings)
@@ -237,6 +255,11 @@ export async function compose(session: Session, options: Options) {
     const result = reviews.at(-1)!
     if (interrupted)
       break
+    if (result.coverage) {
+      log(scopeSummary(result.coverage))
+      const open = result.issues.filter(i => previous?.issues.some(old => old.id === i.id)).length
+      log(`新增 ${result.issues.length - open}，延续 ${open}，解决 ${result.resolved.length}`)
+    }
     const counts = ['阻断', '修订', '建议'].map(level => `${level} ${result.issues.filter(i => i.severity === level).length}`)
     const canResearch = Boolean(files && sources.length < maxSources && attempt + 1 < phases.length && result.research)
     log(result.coreGap && !canResearch

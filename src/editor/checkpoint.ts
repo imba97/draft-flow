@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { photoSchema } from '../collect/photos.ts'
 import { articleSchema, savedArticleSchema } from './article.ts'
+import { coverageSchema } from './blocks.ts'
 import { maxSources, outlineSchema } from './plan.ts'
 import { reviewSchema } from './review.ts'
 
@@ -55,6 +56,7 @@ const research = z.object({
 })
 const review = reviewSchema.extend({
   article: savedArticleSchema,
+  coverage: coverageSchema.optional(),
   issues: z.array(reviewSchema.shape.issues.element.extend({ number: text })),
   round: z.number().int().min(1).max(3),
   pass: z.boolean(),
@@ -94,6 +96,11 @@ function schema(stage: string) {
     return articleSchema.shape.body
   if (/^(?:draft|edit-[1-3])(?:-metadata|-local)?$/.test(stage))
     return savedArticleSchema
+  if (/^edit-[1-3]-scope$/.test(stage)) {
+    return z.strictObject({
+      targets: z.array(text).min(1)
+    })
+  }
   if (/^review-[1-3]$/.test(stage))
     return review.refine(item => stage === `review-${item.round}`)
   throw new InvalidCheckpoint(stage)

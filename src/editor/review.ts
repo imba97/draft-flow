@@ -1,4 +1,6 @@
+import type { Coverage } from './blocks.ts'
 import { z } from 'zod'
+import { coverageSchema } from './blocks.ts'
 
 export const phases = ['全面审核', '修订复核', '最终核对'] as const
 const text = z.string().trim().min(1)
@@ -37,6 +39,7 @@ type Verdict = z.infer<typeof reviewSchema>
 type Issue = Verdict['issues'][number]
 export type Review = Omit<Verdict, 'issues'> & {
   issues: (Issue & { number: string })[]
+  coverage?: Coverage
   hash: string
   pass: boolean
   round: number
@@ -162,6 +165,13 @@ export function approved(reviews: unknown) {
   const last = reviews.at(-1)
   if (last?.pass !== true)
     return false
+  if (last.coverage) {
+    const data = coverageSchema.safeParse(last.coverage)
+    if (!data.success || data.data.unchecked.length || !data.data.blocks.length
+      || data.data.blocks.some(b => !b.round || b.round > last.round || (!data.data.checked.includes(b.id) && !data.data.reused.includes(b.id)))) {
+      return false
+    }
+  }
   // 旧版报告必须没有任何未处理项。
   if (last.round === undefined)
     return Array.isArray(last.issues) && last.issues.length === 0

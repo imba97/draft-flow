@@ -12,10 +12,13 @@ import { safe } from '../public.ts'
 import { listStructure } from '../render/lists.ts'
 import { renderMarkdown } from '../render/markdown.ts'
 import { figures, marker } from '../render/media.ts'
-import { preferences } from './guidance.ts'
+import { programTarget } from './blocks.ts'
+import { preferences, standards } from './guidance.ts'
 import { ask } from './model.ts'
 import { measure, shortfall } from './plan.ts'
-import { assess, phases, reviewSchema } from './review.ts'
+import { assess, phases } from './review.ts'
+import { prepareScope } from './scope.ts'
+import { wordingIssues } from './wording.ts'
 
 const short = (size: number) => z.string().trim().min(1).max(size)
 const sourceId = z.string().regex(/^S\d+$/)
@@ -75,7 +78,9 @@ export type Article = z.infer<typeof articleSchema>
 export type EvidenceSource = Source & { id: string }
 
 export function rules(task: 'select' | 'write' | 'review') {
-  const shared = readFileSync('content-hub/writing/rules.md', 'utf8')
+  const shared = task === 'select'
+    ? readFileSync('content-hub/writing/rules.md', 'utf8')
+    : standards()
   const profile = preferences(task === 'write'
     ? 'body'
     : task)
@@ -89,39 +94,6 @@ function hasForbiddenMarkup(body: string) {
   const tokens = markdown.parse(body, {}).flatMap(token => token.children ?? [token])
   return tokens.some(token => token.type === 'image' || token.type.startsWith('html_')
     || (token.type === 'heading_open' && token.tag === 'h1'))
-}
-
-// 只拦截明确的套话。原文的语气、举例是否自然等由独立审核结合上下文判断。
-function wordingIssues(article: Article, extra: Line[]) {
-  const issues: string[] = []
-  function check(field: string, value: string) {
-    const text = value.replace(/[\s*`_~]/g, '')
-    const phrases = text.match(/卡在了?哪(?:儿|里)?|先别(?:急着)?猜|怎么做|接住|谁来接|哪一个|那一句|补(?:了|上了?)?硬边界|补齐能力|收紧边界|打通链路|最让人意外的|你是否也遇到过|看到这里你可能会问|这篇文章将带你/g)
-    if (phrases) {
-      const hits = Array.from(new Set(phrases)).join('”“')
-      issues.push(`${field}去掉套话“${hits}”，改写成具体对象和操作，或删掉这句话`)
-    }
-  }
-  check('标题', article.title)
-  check('封面', article.cover.join(''))
-  if (article.coverFeature)
-    check('封面小字', article.coverFeature)
-  check('摘要', article.summary)
-  check('正文', article.body)
-  for (const heading of article.body.match(/^#{2,4} .+$/gm) ?? []) {
-    if (/替你做哪|看懂差异|值得一提的设计|先看边界|一文看懂|到底能做什么|讲清楚/.test(heading))
-      issues.push(`把小标题「${heading}」改为具体的操作或技术名词`)
-  }
-  for (const fig of figures(article)) {
-    check('图题', fig.title)
-    for (const step of fig.steps) {
-      check('图中节点', step.label)
-      check('图中说明', step.detail)
-    }
-  }
-  for (const line of extra)
-    check('彩蛋', line.content)
-  return issues
 }
 
 export function validBranch(figure: NonNullable<Article['figure']>) {
@@ -219,10 +191,11 @@ export function reviewedHash(article: Article, sources: EvidenceSource[], extra:
 
 export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article, instruction?: string, outline?: Outline, comments?: Line[], confirmed?: Review['resolved']) {
   const round = (previous?.round ?? 0) + 1
+  const scope = prepareScope(article, sources, extra, previous, previousArticle)
   const check = (reason: string, severity: '阻断' | '修订', index: number) => ({
     id: previous?.issues.find(i => i.id.startsWith('校验-') && i.reason === reason)?.id ?? `校验-${round}-${severity}-${index + 1}`,
     severity,
-    target: '程序校验',
+    target: programTarget(reason, scope.current),
     reason,
     fix: '按照校验提示修正'
   })
@@ -239,34 +212,42 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
       ? '阻断'
       : '修订', checks.length))
   }
-  const verdict = await ask(call, rules('review'), {
-    round,
-    phase: phases[round - 1],
-    outline: outline && {
-      genre: outline.genre,
-      target: outline.target,
-      sections: outline.sections.map(s => s.focus)
-    },
-    comments: comments?.slice(0, 6),
-    confirmed,
-    length: measure(main.body),
-    instruction,
-    sources,
-    article,
-    extra,
-    checks,
-    previous: previous && {
-      round: previous.round,
-      issues: previous.issues,
-      note: previous.note,
-      coreGap: previous.coreGap
-    },
-    previousArticle: previousArticle && Object.fromEntries(Object.entries(previousArticle).filter(([key, value]) =>
-      JSON.stringify(value) !== JSON.stringify(article[key as keyof Article])))
-  }, reviewSchema)
+  const { coverage, ...verdict } = scope.record.requested.length
+    ? await ask(call, rules('review'), {
+        round,
+        phase: phases[round - 1],
+        outline: outline && {
+          genre: outline.genre,
+          target: outline.target,
+          sections: outline.sections.map(s => s.focus)
+        },
+        comments: comments?.slice(0, 6),
+        confirmed,
+        length: measure(main.body),
+        instruction,
+        sources,
+        ...scope.payload,
+        checks,
+        previous: previous && {
+          round: previous.round,
+          issues: previous.issues,
+          note: previous.note,
+          coreGap: previous.coreGap
+        }
+      }, scope.schema)
+    : {
+        coverage: {},
+        issues: [],
+        resolved: [],
+        note: '没有新的送审内容，沿用已审核结果',
+        coreGap: previous?.coreGap ?? null,
+        coverFeatureSource: previous?.coverFeatureSource
+      }
   const featureOnly = (target: string) => /^(?:coverFeature|封面小字)(?:$|[\s“「：:（(])/i.test(target)
   const omit = article.coverFeature && (
-    !sources.some(s => s.id === verdict.coverFeatureSource)
+    !sources.some(s => s.id === (scope.record.reused.includes('coverFeature')
+      ? previous?.coverFeatureSource
+      : verdict.coverFeatureSource))
     || verdict.issues.some(i => featureOnly(i.target))
     || blockingIssues(article, sources, extra).some(reason => !blockers.includes(reason))
     || wordingIssues(article, extra).some(reason => reason.startsWith('封面小字'))
@@ -276,11 +257,13 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
     verdict.issues = verdict.issues.filter(i => !featureOnly(i.target))
     verdict.coverFeatureSource = null
   }
+  if (!omit && scope.record.reused.includes('coverFeature'))
+    verdict.coverFeatureSource = previous?.coverFeatureSource
   const changes = omit
     ? [...article.changes, '自动省略未通过核实的封面小字']
     : article.changes
   return {
     article: reviewed,
-    ...assess(verdict, previous, checks, reviewedHash(reviewed, sources, extra), changes)
+    ...scope.finish(assess(verdict, previous, checks, reviewedHash(reviewed, sources, extra), changes), coverage, Boolean(omit))
   }
 }

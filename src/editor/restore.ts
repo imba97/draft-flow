@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { savedArticleSchema } from './article.ts'
+import { coverageSchema } from './blocks.ts'
 import { savedCatalog, savedOutline, sourceList } from './checkpoint.ts'
 import { phases } from './review.ts'
 import { read } from './session.ts'
@@ -25,7 +26,12 @@ export async function restore(revise: string, out: string) {
     for (const item of prior) {
       if (!item.hash)
         break
-      reviews.push({ ...item, round: reviews.length + 1 })
+      const coverage = coverageSchema.safeParse(item.coverage)
+      reviews.push({
+        ...item,
+        coverage: coverage.success ? coverage.data : undefined,
+        round: reviews.length + 1
+      })
     }
     if (reviews.length >= phases.length)
       throw new Error('该稿已完成三轮审核，不能通过修稿重置轮数')

@@ -1,92 +1,123 @@
 import type { TextCaller } from '@ci-kit/roundtable'
 import type { Assignment } from './write.ts'
 import { z } from 'zod'
-import { articleMarkdown } from '../render/markdown.ts'
 import { figures, marker } from '../render/media.ts'
 import { articleSchema, figureSchema, rules, validBranch } from './article.ts'
-import { relevant } from './context.ts'
+import { parts, patchBody } from './blocks.ts'
 import { preferences } from './guidance.ts'
 import { ask } from './model.ts'
+import { passages } from './write.ts'
 
-// 仅在每条必改项都能明确定位时允许局部修改。跨段、代码、表格和补查任务走完整写稿。
+const aliases: Record<string, string> = {
+  文章标题: 'title',
+  标题: 'title',
+  摘要: 'summary',
+  封面: 'cover',
+  封面标题: 'cover'
+}
+
 export function locate(task: Assignment) {
   const { previous, review } = task
-  if (!previous || !review || review.research || review.coreGap)
+  if (!previous || !review || review.coreGap)
     return
   const issues = review.issues.filter(i => i.severity !== '建议')
   if (!issues.length)
     return
-  const blocks = previous.body.split('\n\n')
-
-  const plain = articleMarkdown().parse(previous.body, {}).filter(token =>
-    token.type === 'inline' && token.level === 1 && token.map && token.map[1] - token.map[0] === 1)
-  const diagrams = figures(previous)
+  const blocks = parts(previous, review.coverage)
   const shape: Record<string, z.ZodType> = {}
+  const quotes = passages(task.sources)
   for (const { target } of issues) {
     const key = target.trim()
-    if (/^(?:标题|文章标题|title)$/.test(key)) {
-      shape.title = articleSchema.shape.title
+    const diagram = key.match(/^(?:技术图|图)\s*(\d+)$/)
+    const id = diagram
+      ? `diagram${Number(diagram[1]) - 1}`
+      : aliases[key] ?? key
+    let block = blocks.find(b => b.id === id)
+    // 旧稿尚无块编号，只在普通段落中按唯一原句定位。
+    if (!block && key.length >= 6 && previous.body.split(key).length === 2)
+      block = blocks.find(b => b.kind === 'paragraph' && String(b.value).includes(key))
+    if (!block)
+      return
+    const name = block.id
+    if (block.start !== undefined) {
+      if (String(block.value).match(marker))
+        return
+      shape[name] = z.string().trim().max(6000).refine(v => !v.match(marker)).describe(`该块为 ${block.kind}。只返回本块 Markdown，保留必要的标记和缩进；冗余内容可用空串删除`)
     }
-    else if (/^(?:摘要|summary)$/.test(key)) {
-      shape.summary = articleSchema.shape.summary
+    else if (name.startsWith('diagram')) {
+      shape[name] = figureSchema.refine(f => f.kind !== 'branch' || validBranch(f))
     }
-    else if (/^(?:封面|封面标题|cover)$/.test(key)) {
-      shape.cover = articleSchema.shape.cover
+    else if (name.startsWith('evidence')) {
+      shape[name] = z.strictObject({
+        claim: articleSchema.shape.evidence.element.shape.claim,
+        index: z.number().int().min(0).max(quotes.length - 1)
+      })
+    }
+    else if (name === 'aside') {
+      shape[name] = z.literal(false).describe('移除有问题的彩蛋')
+    }
+    else if (name === 'title' || name === 'summary' || name === 'cover') {
+      shape[name] = articleSchema.shape[name]
     }
     else {
-      const diagram = key.match(/^(?:技术图|图)\s*(\d+)$/)
-      if (diagram) {
-        const index = Number(diagram[1]) - 1
-        if (!diagrams[index])
-          return
-        shape[`diagram${index}`] = figureSchema.refine(f => f.kind !== 'branch' || validBranch(f))
-        continue
-      }
-      if (key.length < 6 || previous.body.split(key).length !== 2)
-        return
-      const index = blocks.findIndex(block => block.includes(key))
-      const block = blocks[index]
-      if (!block || !plain.some(token => token.content === block) || block.includes('\n') || /^(?:[\s#>|]|[-*+] |\d+\. )|\[\[/.test(block))
-        return
-      shape[`paragraph${index}`] = z.string().trim().min(1).max(1200).refine(v => !v.includes('\n') && !v.match(marker))
+      return
     }
   }
-  if (Object.keys(shape).length > 3)
-    return
-  return { shape, blocks, diagrams, issues }
+  return { shape, blocks, issues, quotes }
+}
+
+// 作者手动修改已审核稿时先确定授权范围，旧预览没有覆盖记录则重新全审。
+export async function manualTargets(call: TextCaller, task: Assignment) {
+  const blocks = parts(task.previous!, task.review?.coverage)
+  const ids = blocks.map(b => b.id)
+  return ask(call, '根据作者的修改要求选出需要改动的最少内容块。只改标题时不要选正文。确实需要重新组织整篇文章或增删技术图才选全文。', {
+    instruction: task.instruction,
+    blocks: Object.fromEntries(blocks.map(b => [b.id, b.value]))
+  }, z.strictObject({
+    targets: z.array(z.enum([...ids, '全文'])).min(1)
+  }))
 }
 
 export async function reviseParts(call: TextCaller, task: Assignment, scope: NonNullable<ReturnType<typeof locate>>) {
-  const { blocks, diagrams, issues, shape } = scope
+  const { blocks, issues, shape, quotes } = scope
   const previous = task.previous!
   const patch = await ask(call, [
     rules('write'),
     preferences('metadata'),
-    '只返回指定字段的修改后内容。paragraph 和 diagram 的数字为从零开始的段落与技术图序号，不改变原意、引用或图位。'
+    '只修订授权字段，其他内容只作上下文。按问题编号逐项核对，避免扩大改动。依据只用给出的 quotes 编号。'
   ].join('\n'), {
     instruction: task.instruction,
     angle: task.angle,
+    confirmed: task.confirmed,
     issues,
-    sources: relevant(task.sources, issues.map(i => i.reason + i.fix).join(' '), 9000),
-    title: previous.title,
-    summary: previous.summary,
-    cover: previous.cover,
-    blocks,
-    diagrams
+    sources: task.sources,
+    quotes: Object.keys(shape).some(k => k.startsWith('evidence'))
+      ? quotes
+      : undefined,
+    blocks: Object.fromEntries(blocks.map(b => [b.id, b.value]))
   }, z.strictObject(shape))
   const next = articleSchema.strip().parse(previous)
-  const updated = blocks.slice()
-  const graphics = diagrams.slice()
+  const graphics = figures(previous)
   for (const key of Object.keys(shape)) {
     if (key.startsWith('paragraph'))
-      updated[Number(key.slice(9))] = z.string().parse(patch[key])
-    else if (key.startsWith('diagram'))
+      continue
+    if (key.startsWith('diagram')) {
       graphics[Number(key.slice(7))] = figureSchema.parse(patch[key])
-    else Object.assign(next, { [key]: patch[key] })
+    }
+    else if (key.startsWith('evidence')) {
+      const { index, claim } = patch[key] as { index: number, claim: string }
+      next.evidence[Number(key.slice(8))] = { claim, ...quotes[index]! }
+    }
+    else if (key === 'aside') {
+      delete next.aside
+    }
+    else {
+      Object.assign(next, { [key]: patch[key] })
+    }
   }
   return articleSchema.parse({
     ...next,
-    body: updated.join('\n\n'),
+    body: patchBody(previous.body, blocks, patch),
     figure: graphics[0] ?? null,
     moreFigures: graphics.length > 1
       ? graphics.slice(1)

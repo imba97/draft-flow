@@ -61,7 +61,7 @@ export async function write() {
     out,
     call,
     log: (message: string) => {
-      if (/^(?:第 \d 轮 · |正文约 \d+ 字|阻断 \d+，修订 \d+，建议 \d+$)/.test(message))
+      if (/^(?:新增 \d+，延续 \d+，解决 \d+$|实际修改 \d+，删除 \d+，关联复核 \d+，本轮核对 \d+，复用 \d+，未审 \d+$|第 \d 轮 · |正文约 \d+ 字|阻断 \d+，修订 \d+，建议 \d+$)/.test(message))
         report(message)
     },
     batch: {
@@ -121,9 +121,9 @@ export async function write() {
     }
     target.feedback = insufficient || verdict?.coreGap
       ? '核心材料不足，补充原始文档或实际用例后再核实。'
-      : verdict?.issues.some(i => /图|箭头/.test(i.target))
+      : verdict?.issues.some(i => /图|箭头|^diagram/.test(i.target))
         ? '配图未通过核对，检查图中各步骤与原文的对应关系。'
-        : '关键事实未通过审核，补查版本、前提和操作步骤。'
+        : '仍有阻断项，按末轮审核范围核实事实、操作和来源。'
     report(target.id, target.feedback, '等待相关素材更新')
     return done('rejected')
   }
