@@ -60,7 +60,7 @@ export async function syncIssues(store: Store, book: Book, request = github) {
       continue
     if (!t) {
       t = {
-        id: nextId(book.topics, 'TP'),
+        id: nextId(book.topics, 'TP', book.state.topicFloor),
         source: 'manual',
         issueNumbers: [i.number],
         title: i.title,

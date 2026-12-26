@@ -3,10 +3,10 @@ import type { Candidate } from '../collect/sources.ts'
 import type { Book, Topic } from './data.ts'
 import { z } from 'zod'
 import { collect } from '../collect/online.ts'
+import { blockedSources, sourceKey, unused } from '../collect/unused.ts'
 import { terms } from '../editor/context.ts'
 import { ask } from '../editor/model.ts'
 import { hash } from './data.ts'
-import { base } from './repo.ts'
 
 export function link(c: Candidate) {
   return c.blog?.url ?? c.repo!
@@ -28,48 +28,33 @@ export function reopen(book: Book, candidates: Candidate[]) {
       continue
     const url = t.failedSource?.url ?? t.link
     const next = candidates.find(c => link(c) === url)
-    if (!next || (!t.failedSource && t.source === 'manual'))
+    if (!next || !t.failedSource)
       continue
     const current = version(next)
     if (current === (t.failedSource?.version ?? t.version))
       continue
     t.status = 'pending'
-    if (t.source === 'ai')
-      t.version = current
     delete t.failedSource
   }
 }
 
 export function pendingIdeas(book: Book) {
-  return book.topics.filter(t => t.source === 'manual' && t.status === 'pending')
+  const blocked = blockedSources(book.state.written)
+  return book.topics.filter(t => t.source === 'manual' && t.status === 'pending' && (!t.link || !blocked.has(sourceKey(t.link))))
 }
 
 export function available(book: Book, candidates: Candidate[]) {
   const failed = new Set(book.topics.filter(t => t.status === 'failed').map(t => t.failedSource?.url ?? t.link))
-  return candidates.filter(c => c.repo !== base && c.repo !== `${base}.git` && !failed.has(link(c)))
-}
-
-export function history(book: Book, candidates: Candidate[] = []) {
-  const urls = new Set(candidates.flatMap(c => [c.repo, c.blog?.url]).filter(Boolean))
-  const ranked = book.articles.map(a => ({
-    a,
-    related: a.links.some(link => urls.has(link))
-  }))
-  return ranked.reverse().sort((a, b) => Number(b.related) - Number(a.related)).slice(0, 50).map(({ a: { title, angle, project, summary, highlights } }) => ({
-    title,
-    angle,
-    project,
-    summary,
-    highlights
-  }))
+  return candidates.filter(unused(book.state.written)).filter(c => !failed.has(link(c)))
 }
 
 export async function choices(call: TextCaller, book: Book, materials: Candidate[], explicit: boolean) {
   const options: { t?: Topic, c: Candidate, original?: Candidate }[] = []
   if (explicit) {
-    for (const c of materials) options.push({ c })
+    for (const c of materials.filter(unused(book.state.written))) options.push({ c })
     return options
   }
+  const isNew = unused(book.state.written)
   const pending = pendingIdeas(book)
   const eligible = available(book, materials)
   const matched = await matchIdeas(call, pending.filter(t => !t.link), eligible)
@@ -85,7 +70,7 @@ export async function choices(call: TextCaller, book: Book, materials: Candidate
       catch { continue }
     }
     c ??= matched.get(t.id)
-    if (c) {
+    if (c && isNew(c)) {
       options.push({
         t,
         original: c,
@@ -102,20 +87,11 @@ export async function choices(call: TextCaller, book: Book, materials: Candidate
       })
     }
   }
-  // 只收录作者提出的想法。过往批量预选的 AI 题目不影响本轮选择。
   const linked = new Set(options.map(o => link(o.c)))
-  const retries = book.topics.filter(t => t.source === 'ai' && t.status === 'pending' && t.feedback)
   for (const c of eligible) {
     if (linked.has(link(c)))
       continue
-    const t = retries.find(t => t.link === link(c))
-    options.push(t
-      ? {
-          t,
-          original: c,
-          c: { ...c, summary: `${c.summary} · 上次审核提醒 ${t.feedback}` }
-        }
-      : { c })
+    options.push({ c })
     linked.add(link(c))
   }
   return options

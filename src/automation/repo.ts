@@ -24,7 +24,7 @@ export interface Store {
   commit: (changes: Map<string, string>, subject: string) => void
 }
 
-const managed = /^(?:topics\/TP-\d+\.md|articles\/DF-\d+\.json|state\/delivery\.json|indexes\/(?:topics|articles)\.json|README\.md)$/
+const managed = /^(?:topics\/TP-\d+\.md|state\/delivery\.json|indexes\/topics\.json|README\.md)$/
 
 // Git 的批量协议按字节计长。按完整对象读取，保留中文、多行内容和文件末尾换行。
 export function readBatch(paths: string[], bytes: Buffer) {

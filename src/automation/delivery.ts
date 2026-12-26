@@ -4,7 +4,7 @@ import { newsSignature, signature } from '../wechat/signature.ts'
 
 export { signature } from '../wechat/signature.ts'
 
-export async function reconcile(api: Client, pending: NonNullable<State['pending']>) {
+export async function reconcile(api: Client, pending: Pick<NonNullable<State['pending']>, 'mediaVerified' | 'signature'> & { article: { title: string } }) {
   const id = await api.find(pending.article.title)
   if (!id)
     return false
@@ -32,10 +32,17 @@ export function settle(book: Book, run: string, status: 'verified' | 'resume' | 
     if (!p)
       throw new Error('缺少待核对任务')
     const t = book.topics.find(t => t.id === p.article.topicId)
-    if (!t || book.articles.some(a => a.id === p.article.id))
-      throw new Error('选题或台账冲突')
-    t.status = 'used'
-    book.articles.push(p.article)
+    const { id, topicId, sources } = p.article
+    if ((topicId && !t) || s.written.some(item => item.id === id || item.sources.some(key => sources.includes(key))))
+      throw new Error('灵感编号或入稿来源冲突')
+    if (t)
+      t.status = 'used'
+    s.written.push({
+      id,
+      run: p.run,
+      releaseRun: run,
+      sources
+    })
     s.lastRun = p.run
     s.failures = 0
     delete s.pending

@@ -1,10 +1,10 @@
 import type { Book } from './data.ts'
-import { hash, nextId } from './data.ts'
+import { hash } from './data.ts'
 
 // Issue 收录与创作在两个仓库运行，创作期间可能收到新灵感。
 export function baseline(book: Book) {
   return {
-    ledger: hash([book.state, book.articles]),
+    ledger: hash(book.state),
     topics: Object.fromEntries(book.topics.map(t => [
       t.id,
       hash(t)
@@ -36,17 +36,8 @@ export function mergeIdeas(book: Book, remote: Book, before: ReturnType<typeof b
   for (const topic of incoming.values()) {
     if (topic.source !== 'manual')
       conflict()
-    const current = book.topics.find(t => t.id === topic.id)
-    if (current) {
-      if (current.source !== 'ai')
-        conflict()
-      current.id = nextId([
-        ...book.topics,
-        ...remote.topics
-      ], 'TP')
-      if (pending?.topicId === topic.id)
-        pending.topicId = current.id
-    }
+    if (book.topics.some(t => t.id === topic.id))
+      conflict()
     book.topics.push(topic)
   }
 }

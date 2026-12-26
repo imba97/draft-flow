@@ -6,12 +6,13 @@ import { mkdir } from 'node:fs/promises'
 import process from 'node:process'
 import { z } from 'zod'
 import { collect } from '../collect/online.ts'
+import { unused } from '../collect/unused.ts'
 import { read, save } from '../editor/session.ts'
 import { hash, loadBook, persist } from './data.ts'
 import { settle } from './delivery.ts'
 import { syncIssues } from './issues.ts'
 import { baseline, mergeIdeas } from './merge-ideas.ts'
-import { findRelease, releaseRecord, rememberRelease } from './release.ts'
+import { findRelease, releaseRecord } from './release.ts'
 import { withStore } from './repo.ts'
 import { report } from './summary.ts'
 import { dir, modeSchema, plan, route, snapshot } from './task.ts'
@@ -25,13 +26,16 @@ export function nextStep(book: Book, mode: Mode, run: string, scheduled: boolean
     return state.pending ? 'recover' : 'resume'
   if (state.pending)
     return 'recover'
-  if (state.lastRun === run || (scheduled && state.paused))
+  if (state.lastRun === run || state.written.some(r => r.run === run) || (scheduled && state.paused))
     return 'done'
   // 在创建任务的快照前恢复有新证据的选题，后续匹配与研究沿用同一份结果。
   if (!explicit)
     reopen(book, candidates)
-  if (explicit || available(book, candidates).length || pendingIdeas(book).length)
+  if (explicit
+    ? candidates.some(unused(state.written))
+    : available(book, candidates).length || pendingIdeas(book).length) {
     return 'check'
+  }
   return 'done'
 }
 
@@ -43,16 +47,15 @@ async function prepare(store: Store) {
   const topic = process.env.DRAFT_TOPIC?.trim()
   const scheduled = process.env.GITHUB_EVENT_NAME === 'schedule'
   report('任务', mode, '运行编号', run)
-  if (mode === 'release' || (mode === 'create' && (book.state.lastRun === run || findRelease(book, run)))) {
-    const prior = findRelease(book, mode === 'release'
-      ? topic ?? ''
-      : run)
-    if (!prior && mode === 'release')
+  if (mode === 'release') {
+    const prior = findRelease(book, topic ?? '')
+    if (!prior)
       throw new Error('找不到可补发的创作记录')
-    if (prior)
-      await save(dir, 'release.json', prior)
+    await save(dir, 'release-run.json', prior)
     return route('done')
   }
+  if (mode === 'create' && (book.state.lastRun === run || book.state.written.some(r => r.run === run)))
+    return route('done')
   if (mode === 'confirm-empty') {
     const pending = book.state.pending
     if (scheduled || !pending || topic !== `${pending.article.id}/${pending.run}`)
@@ -69,7 +72,7 @@ async function prepare(store: Store) {
   let candidates: Candidate[] = []
   if (mode === 'create' && !book.state.pending && book.state.lastRun !== run && !(scheduled && book.state.paused)) {
     const result = await collect(topic || undefined, true)
-    candidates = result.candidates
+    candidates = result.candidates.filter(unused(book.state.written))
     // 外部 Issue 链接不在个人动态里，失败时仍要能检测 README 更新。
     if (!explicit) {
       const failed = new Set(book.topics.filter(t => t.status === 'failed').map(t => t.failedSource?.url ?? t.link))
@@ -84,7 +87,7 @@ async function prepare(store: Store) {
         }
       }
     }
-    report('公开素材', candidates.length, '来源警告', result.warnings.length)
+    report('公开素材', result.candidates.length, '去重后', candidates.length, '来源警告', result.warnings.length)
   }
   const step = mode === 'confirm-empty'
     ? mode
@@ -138,14 +141,13 @@ async function finish(store: Store) {
   }
   if (result === 'verified' && pending?.sha) {
     const record = releaseRecord(book, pending, task.notes)
-    rememberRelease(book, record)
     await save(dir, 'release.json', record)
   }
   persist(store, book, result === 'verified'
     ? 'chore: record verified draft'
     : 'chore: update delivery status')
 
-  report('台账条目', book.articles.length, '待选灵感', pendingIdeas(book).length, '暂停', book.state.paused)
+  report('已入稿', book.state.written.length, '待选灵感', pendingIdeas(book).length, '暂停', book.state.paused)
   await route(['verified', 'resume', 'absent'].includes(result)
     ? 'done'
     : 'blocked')

@@ -97,7 +97,7 @@ export function creationNotes(edition: Edition, options: { model?: string, reaso
 
 export function releaseRecord(book: Book, pending: NonNullable<State['pending']>, notes?: string) {
   const { article: a, run, sha } = pending
-  if (book.state.pending || book.state.lastRun !== run || !book.articles.some(v => v.id === a.id && v.title === a.title && v.topicId === a.topicId))
+  if (book.state.pending || book.state.lastRun !== run || !book.state.written.some(v => v.id === a.id && v.run === run && v.sources.join() === a.sources.join()))
     throw new Error('仅能归档已核实入稿的文章')
   if (!sha)
     throw new Error('未记录创作提交')
@@ -109,7 +109,11 @@ export function releaseRecord(book: Book, pending: NonNullable<State['pending']>
     '',
     '已写入微信公众号草稿箱，未发布。请登录[公众号后台](https://mp.weixin.qq.com/)按标题查找。',
     '',
-    `[${a.id} · 文章台账](${base}/blob/main/articles/${a.id}.json) · [${a.topicId} · 选题](${base}/blob/main/topics/${a.topicId}.md) · [Actions 运行记录](${project}/actions/runs/${run}) · [代码版本](${project}/commit/${sha})`,
+    [
+      a.topicId && `[${a.topicId} · 作者灵感](${base}/blob/main/topics/${a.topicId}.md)`,
+      `[Actions 运行记录](${project}/actions/runs/${run})`,
+      `[代码版本](${project}/commit/${sha})`
+    ].filter(Boolean).join(' · '),
     '',
     `- **入稿日期** ${a.draftedAt}`,
     `- **项目或主题** ${text(a.project)}`,
@@ -125,20 +129,7 @@ export function releaseRecord(book: Book, pending: NonNullable<State['pending']>
   }
 }
 
-// 只缓存已核实入稿的公开记录，供上传附件前中断或附件过期后单独补发。
-export function rememberRelease(book: Book, receipt: ReturnType<typeof releaseRecord>) {
-  book.state.recentReleases = [
-    receipt,
-    ...(book.state.recentReleases ?? []).filter(r => r.tag_name !== receipt.tag_name)
-  ].slice(0, 10)
-}
-
+// 只保留原 Actions 附件所在的运行编号，不将 Release 文本写回数据仓库。
 export function findRelease(book: Book, key: string) {
-  return book.state.recentReleases?.find((r) => {
-    const match = /^<!-- draft-flow (DF-\d{3,}) (\d+) -->\n/.exec(r.body)
-    if (!match || ![match[1], match[2]].includes(key))
-      return false
-    const entry = book.articles.find(a => a.id === match[1])
-    return entry && r.tag_name === `article-${entry.draftedAt}-${entry.id.toLowerCase()}`
-  })
+  return book.state.written.find(r => r.id === key || r.run === key)?.releaseRun
 }

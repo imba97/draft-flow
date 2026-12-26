@@ -78,7 +78,7 @@ export type EvidenceSource = Source & { id: string }
 
 export function rules(task: 'select' | 'write' | 'review') {
   const shared = task === 'select'
-    ? readFileSync('content-hub/writing/rules.md', 'utf8')
+    ? ''
     : standards()
   const profile = preferences(task === 'write'
     ? 'body'

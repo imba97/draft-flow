@@ -1,19 +1,17 @@
-import type { Topic } from './data.ts'
 import { mkdir } from 'node:fs/promises'
 import process from 'node:process'
-import { publicSources } from '../collect/research.ts'
+import { sourceKeys } from '../collect/unused.ts'
 import { authorDate } from '../dates.ts'
 import { compose, InsufficientMaterial } from '../editor/compose.ts'
 import { createModel } from '../editor/model.ts'
 import { meter, read, save } from '../editor/session.ts'
-import { figures } from '../render/media.ts'
 import { render } from '../render/preview.ts'
 import { prepareDraft } from '../wechat/draft.ts'
 import { hash, nextId } from './data.ts'
 import { creationNotes } from './release.ts'
 import { report } from './summary.ts'
 import { dir, out, plan, route } from './task.ts'
-import { choices, history, link, version } from './topics.ts'
+import { choices, link, version } from './topics.ts'
 
 export async function write() {
   const task = await plan()
@@ -56,8 +54,7 @@ export async function write() {
       candidates: options.map(o => o.c),
       warnings: [],
       counts: { blogs: 0, projects: 0, repos: 0 }
-    },
-    history: history(book, options.map(o => o.c))
+    }
   }
   const config = { roundtable: process.env.DRAFT_ROUNDTABLE !== 'false', instruction: process.env.DRAFT_INSTRUCTION?.trim() || undefined }
   let edition
@@ -81,62 +78,42 @@ export async function write() {
     throw new Error('审核中断')
   const selected = await read(out, 'selection.json')
   const { c, t, original } = options[selected.index]!
-  let target: Topic
-  if (t) {
-    target = t
-    if (target.source === 'ai')
-      target.angle = selected.angle
-  }
-  else {
-    target = {
-      id: nextId(book.topics, 'TP'),
-      title: c.title,
-      angle: selected.angle,
-      link: link(c),
-      source: 'ai',
-      status: 'pending',
-      version: version(c),
-      issueNumbers: []
-    }
-    book.topics.push(target)
-  }
   if (!edition || !verdict?.pass) {
-    target.status = 'failed'
-    const material = original ?? c
-    target.failedSource = {
-      url: link(material),
-      version: version(material)
+    if (t) {
+      t.status = 'failed'
+      const material = original ?? c
+      t.failedSource = {
+        url: link(material),
+        version: version(material)
+      }
+      t.feedback = insufficient || verdict?.coreGap
+        ? '核心材料不足，补充原始文档或实际用例后再核实。'
+        : '审核未通过，核实事实、配图和操作依据。'
+      report(t.id, t.feedback, '等待相关素材更新')
     }
-    target.feedback = insufficient || verdict?.coreGap
-      ? '核心材料不足，补充原始文档或实际用例后再核实。'
-      : verdict?.issues.some(i => /图|箭头|^diagram/.test(i.target))
-        ? '配图未通过核对，检查图中各步骤与原文的对应关系。'
-        : '仍有阻断项，按末轮审核范围核实事实、操作和来源。'
-    report(target.id, target.feedback, '等待相关素材更新')
+    else {
+      report('本轮创作未通过，不保存 AI 选题')
+    }
     return done('rejected')
   }
   await render(edition, out)
   const draft = await prepareDraft(out)
   const title = draft.copy.article.title
-  if (book.articles.some(a => a.title === title))
-    throw new Error('台账已有同名稿件')
   book.state.pending = {
     run: task.run,
     sha: process.env.GITHUB_SHA,
     signature: hash(null),
     article: {
-      id: nextId(book.articles, 'DF'),
-      topicId: target.id,
+      id: nextId(book.state.written, 'DF'),
+      topicId: t?.id,
       title,
       project: c.repo?.split('/').at(-1) ?? c.id,
       angle: selected.angle,
-      summary: edition.article.summary.replace(/\s+/g, ' '),
-      highlights: figures(edition.article).map(f => f.title.replace(/\s+/g, ' ')),
       draftedAt: authorDate(new Date()),
-      links: publicSources(draft.copy.sources).map(s => s.url)
+      sources: sourceKeys(c)
     }
   }
-  report('选题', target.id, '圆桌发言', edition.meetings.flatMap(m => m.lines).length, '条')
+  report('入稿编号', book.state.pending.article.id, '圆桌发言', edition.meetings.flatMap(m => m.lines).length, '条')
   task.notes = creationNotes(edition, {
     model: process.env.AI_TEXT_MODEL,
     reason: selected.reason,

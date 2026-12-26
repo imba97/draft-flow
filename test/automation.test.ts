@@ -7,7 +7,7 @@ import { reconcile, settle, signature } from '../src/automation/delivery.ts'
 import { syncIssues } from '../src/automation/issues.ts'
 import { nextStep } from '../src/automation/job.ts'
 import { base, endpoint, readBatch } from '../src/automation/repo.ts'
-import { choices, history, matchIdeas, reopen, version } from '../src/automation/topics.ts'
+import { choices, matchIdeas, reopen, version } from '../src/automation/topics.ts'
 
 function empty(): Store {
   const files = new Map<string, string>()
@@ -38,7 +38,9 @@ const post = {
   topicId: 'TP-001',
   angle: '编辑角度',
   project: 'demo',
-  links: [c.repo],
+  sources: [
+    'b'.repeat(64)
+  ],
   draftedAt: '2026-01-01'
 }
 
@@ -116,24 +118,25 @@ it('创作时重新选题，不复用预选角度或写入候选，跳过数据�
     c,
     { ...c, repo: base }
   ]
-  book.state.evaluated = hash([])
-  book.state.seen[hash(c.repo)] = version(c)
-  book.topics.push({
-    source: 'ai',
-    id: 'TP-001',
-    title: '旧题',
-    version: version(c),
-    status: 'pending',
-    link: c.repo,
-    issueNumbers: [],
-    angle: '旧角度'
-  })
   expect(nextStep(book, 'create', '1', true, false, candidates)).toBe('check')
   expect(await choices(call, book, candidates, false)).toEqual([
     { c }
   ])
-  expect(book.topics).toHaveLength(1)
-  book.topics[0]!.status = 'failed'
+  expect(book.topics).toHaveLength(0)
+  book.topics.push({
+    id: 'TP-001',
+    source: 'manual',
+    status: 'failed',
+    title: '作者灵感',
+    angle: '角度',
+    issueNumbers: [1],
+    link: c.repo,
+    version: hash(c),
+    failedSource: {
+      url: c.repo,
+      version: version(c)
+    }
+  })
   expect(nextStep(book, 'create', '2', true, false, candidates)).toBe('done')
   expect(await choices(call, book, candidates, false)).toEqual([])
   expect(nextStep(book, 'create', '3', false, true, candidates)).toBe('check')
@@ -143,7 +146,7 @@ it('未核实投递只核对，成功后原子记账，同一次运行不重复�
   const store = empty()
   const book = loadBook(store)
   book.topics.push({
-    source: 'ai',
+    source: 'manual',
     id: 'TP-001',
     title: '想法',
     version: hash(c),
@@ -163,7 +166,7 @@ it('未核实投递只核对，成功后原子记账，同一次运行不重复�
   ].join()).not.toContain('仅本地的测试正文')
   const actual = loadBook(store)
   expect(hash(actual.state.pending)).toBe(hash(book.state.pending))
-  expect(actual.articles).toHaveLength(0)
+  expect(actual.state.written).toHaveLength(0)
   expect(nextStep(actual, 'create', '2', true, false, [c])).toBe('recover')
   const api = {
     find: async () => 'mock',
@@ -183,7 +186,14 @@ it('未核实投递只核对，成功后原子记账，同一次运行不重复�
   })).toBe(false)
   settle(actual, '2', 'verified')
   persist(store, actual, 'finish')
-  expect(loadBook(store).articles).toEqual([post])
+  expect(loadBook(store).state.written).toEqual([
+    {
+      id: post.id,
+      run: '1',
+      releaseRun: '2',
+      sources: post.sources
+    }
+  ])
   expect(loadBook(store).topics[0]?.status).toBe('used')
   expect(nextStep(actual, 'create', '1', false, true, [c])).toBe('done')
   expect(() => settle(actual, '2', 'verified')).toThrow()
@@ -204,7 +214,7 @@ it('拒绝把凭据写入公开索引', () => {
   const store = empty()
   const book = loadBook(store)
   book.topics.push({
-    source: 'ai',
+    source: 'manual',
     id: 'TP-001',
     title: '含有 github_pat_example',
     version: hash(c),
@@ -222,10 +232,14 @@ it('只在失败选题关联的材料更新时恢复原编号和反馈', () => {
     id: 'TP-001',
     title: '原题',
     angle: '角度',
-    source: 'ai',
+    source: 'manual',
     version: version(c),
     link: c.repo,
     issueNumbers: [],
+    failedSource: {
+      url: c.repo,
+      version: version(c)
+    },
     feedback: '待查证',
     status: 'failed'
   })
@@ -240,7 +254,7 @@ it('只在失败选题关联的材料更新时恢复原编号和反馈', () => {
   expect(book.topics[0]).toMatchObject({ id: 'TP-001', status: 'pending', feedback: '待查证' })
 })
 
-it('批量匹配覆盖前六十条以外的材料，优先取回同项目历史', async () => {
+it('批量匹配覆盖前六十条以外的材料', async () => {
   const materials = [
     ...Array.from({ length: 65 }, () => ({ ...c, id: 'none', repo: base })),
     { ...c, title: 'spectrogram' }
@@ -267,22 +281,10 @@ it('批量匹配覆盖前六十条以外的材料，优先取回同项目历史'
   })
   expect((await matchIdeas(call, ideas, materials)).size).toBe(9)
   expect(call).toHaveBeenCalledTimes(2)
-  const book = loadBook(empty())
-  book.articles = [
-    {
-      ...post,
-      highlights: ['原有用法']
-    },
-    ...Array.from({ length: 55 }, () => ({
-      ...post,
-      links: [base]
-    }))
-  ]
-  expect(history(book, [c])[0]?.highlights).toEqual(['原有用法'])
 })
 
 it('批量读取按字节拆分 Git 对象，拒绝缺失、截断和多余响应', () => {
-  const paths = ['topics/TP-001.md', 'articles/DF-001.json']
+  const paths = ['topics/TP-001.md', 'state/delivery.json']
   const bodies = ['多行中文\n\n下一段\n', '{"title":"示例"}']
   const bytes = Buffer.from(bodies.map(s => `a123 blob ${Buffer.byteLength(s)}\n${s}\n`).join(''))
   expect([

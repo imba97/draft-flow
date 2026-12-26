@@ -14,17 +14,15 @@ const idea: Topic = {
 
 function empty(): Book {
   return {
-    state: { seen: {}, failures: 0, paused: false },
-    topics: [],
-    articles: []
+    state: { written: [], failures: 0, paused: false },
+    topics: []
   }
 }
 
-it('创作期间新增 Issue 时保留已发出的回执链接，调整暂未落库的 AI 编号', () => {
+it('自动创作期间收到新灵感，保留作者编号且不为 AI 生成选题记录', () => {
   const local = empty()
   const remote = empty()
   const start = baseline(local)
-  local.topics.push({ ...idea, source: 'ai', issueNumbers: [] })
   local.state.pending = {
     run: '1',
     signature: 'a'.repeat(64),
@@ -32,17 +30,17 @@ it('创作期间新增 Issue 时保留已发出的回执链接，调整暂未落
       id: 'DF-001',
       title: '标题',
       project: '项目',
-      links: [],
+      sources: [
+        'b'.repeat(64)
+      ],
       angle: '重构',
-      draftedAt: '2026-12-26',
-      topicId: 'TP-001'
+      draftedAt: '2026-12-26'
     }
   }
   remote.topics.push(idea)
   mergeIdeas(local, remote, start)
-  expect(local.topics).toContainEqual(idea)
-  expect(local.state.pending.article.topicId).toBe('TP-002')
-  expect(local.topics[0]?.id).toBe('TP-002')
+  expect(local.topics).toEqual([idea])
+  expect(local.state.pending.article.topicId).toBeUndefined()
 })
 
 it('保留无关的灵感编辑，遇到同一条灵感冲突或台账变化时停止', () => {

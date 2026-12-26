@@ -3,9 +3,10 @@ import type { Options, Session } from './compose.ts'
 import type { Line } from './desk.ts'
 import type { journal } from './session.ts'
 import { z } from 'zod'
-import { collect, expand } from '../collect/online.ts'
+import { expand } from '../collect/online.ts'
 import { collectPhotos } from '../collect/photos.ts'
 import { catalog } from '../collect/research.ts'
+import { localCandidates } from '../collect/unused.ts'
 import { rules } from './article.ts'
 import { InvalidCheckpoint, sourceList } from './checkpoint.ts'
 import { directions, guide } from './guidance.ts'
@@ -24,7 +25,7 @@ export function selectionSchema(count: number) {
 export async function select(session: Session, { topic, instruction }: Options, call: TextCaller, step: Awaited<ReturnType<typeof journal>>['step'], meeting: (stage: 'material', input: unknown) => Promise<Line[]>, warnings: string[]) {
   const { out, log } = session
   log('正在收集选题和公开资料')
-  const batch = await step('candidates', async () => session.batch ?? collect(topic, true))
+  const batch = await step('candidates', async () => session.batch ?? localCandidates(topic))
   warnings.push(...batch.warnings)
   const list = batch.candidates.map(({ title, summary, blog, repo }, index) => ({
     index,
@@ -35,6 +36,10 @@ export async function select(session: Session, { topic, instruction }: Options, 
     repo
   }))
   await save(out, 'candidates.json', { counts: batch.counts, list, warnings })
+  if (!list.length) {
+    log('没有未写过的素材，停止创作')
+    return
+  }
   // 圆桌会为各席位多次发送上下文，长目录只交给选题编辑一次。
   const opinions = list.length <= 12
     ? await meeting('material', { list, instruction })
@@ -44,8 +49,7 @@ export async function select(session: Session, { topic, instruction }: Options, 
     list,
     opinions,
     instruction,
-    directions,
-    history: session.history
+    directions
   }, selectionSchema(list.length)))
   await save(out, 'selection.json', decision)
   if (decision.index === -1) {

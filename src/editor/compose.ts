@@ -35,7 +35,6 @@ export interface Session {
   call: TextCaller
   log: (message: string) => void
   batch?: Awaited<ReturnType<typeof collect>>
-  history?: { title: string, angle: string }[]
 }
 
 export interface Meeting {

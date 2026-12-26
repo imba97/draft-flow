@@ -23,7 +23,11 @@ for ((i=0; i<10; i++)); do
       "$ix" -y env run draft-flow-ssh --config initx-env.config.ts -- \
         "$ix" -y env run wechat-imba97 --config initx-env.config.ts -- "${task[@]}" ;;
     done)
-      if [[ -f .state/release.json ]]; then
+      if [[ -f .state/release-run.json ]]; then
+        run=$(node -p "require('./.state/release-run.json')")
+        [[ "$run" =~ ^[0-9]+$ ]] || exit 1
+        echo "release_run=$run" >> "$GITHUB_OUTPUT"
+      elif [[ -f .state/release.json ]]; then
         cp .state/release.json "${RUNNER_TEMP}/draft-flow-release.json"
         echo "release=true" >> "$GITHUB_OUTPUT"
       fi

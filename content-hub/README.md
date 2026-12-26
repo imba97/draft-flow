@@ -14,7 +14,7 @@
 | 当前选题、写稿和审核共同遵守的规则 | [写作规则](writing/rules.md) |
 | 如何从原文取舍细节、修正时间和因果关系 | [原文与改稿示例](writing/examples.md) |
 | 如何从同一批素材里找出不同的切入点 | [八种选题模板](topics/README.md) |
-| 如何收录手动灵感、保留未选中的角度和定期整理候选 | [选题池设计](design/topic-pool.md) |
+| 如何收录作者灵感及排除已写来源 | [选题池设计](design/topic-pool.md) |
 
 ## 从选题到审稿
 
@@ -43,5 +43,5 @@
 - [从公开素材到微信草稿](design/pipeline.md)
 - [创作数据仓库的目录和文件示例](design/data-repository.md)
 - [配图适配器与选择规则](design/graphics.md)
-- [任务频率](design/operations.md#任务频率) · [跳过无变化的 AI 调用](design/operations.md#没有新内容时跳过-ai) · [文章台账](design/operations.md#文章台账)
+- [任务频率](design/operations.md#任务频率) · [创作时选题](design/operations.md#创作时选题) · [文章台账](design/operations.md#文章台账)
 - [环境变量分组与 initx env](design/environment.md)

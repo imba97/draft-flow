@@ -19,7 +19,7 @@ const topic = z.strictObject({
   id: topicId,
   title: line,
   angle: line,
-  source: z.enum(['ai', 'manual']),
+  source: z.literal('manual'),
   status: z.enum([
     'pending',
     'used',
@@ -33,16 +33,25 @@ const topic = z.strictObject({
   feedback: line.optional(),
   failedSource: z.object({ url, version: digest }).optional()
 })
+const draftId = z.string().regex(/^DF-\d{3,}$/)
+const runId = z.string().regex(/^\d+$/)
+const sourceKeys = z.array(digest).min(1)
+export const writtenSchema = z.array(z.strictObject({
+  id: draftId,
+  sources: sourceKeys,
+  run: runId.optional(),
+  releaseRun: runId.optional()
+})).refine(list => new Set(list.map(item => item.id)).size === list.length, '入稿编号重复')
+
+// 待核对时暂存回读和归档所需的信息，核实后只留下来源指纹及编号。
 const article = z.strictObject({
-  id: z.string().regex(/^DF-\d{3,}$/),
-  topicId,
+  id: draftId,
+  topicId: topicId.optional(),
   title: line,
   project: line,
-  summary: line.optional(),
-  highlights: z.array(line).max(3).optional(),
   angle: line,
   draftedAt: z.iso.date(),
-  links: z.array(url)
+  sources: sourceKeys
 })
 const pending = z.strictObject({
   article,
@@ -52,29 +61,20 @@ const pending = z.strictObject({
   signature: digest
 })
 const state = z.strictObject({
-  seen: z.record(z.string(), digest).default({}),
-  organized: digest.optional(),
-  evaluated: digest.optional(),
+  written: writtenSchema.default([]),
+  topicFloor: z.number().int().nonnegative().optional(),
   failures: z.number().int().nonnegative().default(0),
   paused: z.boolean().default(false),
   lastRun: z.string().optional(),
   lastFailure: z.string().optional(),
-  pending: pending.optional(),
-  recentReleases: z.array(z.strictObject({
-    tag_name: z.string().regex(/^article-\d{4}-\d{2}-\d{2}-df-\d{3,}$/),
-    target_commitish: z.string().regex(/^[a-f0-9]{40}$/),
-    name: z.string().max(255),
-    body: z.string().max(100000)
-  })).max(10).optional()
+  pending: pending.optional()
 })
 export type Topic = z.infer<typeof topic>
-export type ArticleRecord = z.infer<typeof article>
 export type State = z.infer<typeof state>
-export interface Book { topics: Topic[], articles: ArticleRecord[], state: State }
+export interface Book { topics: Topic[], state: State }
 
 export function loadBook(store: Store): Book {
   const topics: Topic[] = []
-  const articles: ArticleRecord[] = []
   for (const [path, text] of store.files) {
     if (path.startsWith('topics/')) {
       const match = /^---\n([\s\S]+?)\n---\n/.exec(text)
@@ -92,18 +92,11 @@ export function loadBook(store: Store): Book {
         throw new Error('选题与元数据不一致，停止覆盖')
       topics.push(t)
     }
-    if (path.startsWith('articles/')) {
-      const a = article.parse(JSON.parse(text))
-      if (path !== `articles/${a.id}.json`)
-        throw new Error('台账编号错误')
-      articles.push(a)
-    }
   }
   if (!store.files.has('state/delivery.json') && store.files.size)
     throw new Error('已有数据但缺少状态，停止初始化')
   return {
     topics,
-    articles,
     state: state.parse(JSON.parse(store.files.get('state/delivery.json') ?? '{}'))
   }
 }
@@ -128,8 +121,8 @@ function formatTopic(t: Topic) {
   ].join('\n')
 }
 
-export function nextId(list: { id: string }[], prefix: 'TP' | 'DF') {
-  return `${prefix}-${String(Math.max(0, ...list.map(a => Number(a.id.slice(3)))) + 1).padStart(3, '0')}`
+export function nextId(list: { id: string }[], prefix: 'TP' | 'DF', floor = 0) {
+  return `${prefix}-${String(Math.max(floor, ...list.map(a => Number(a.id.slice(3)))) + 1).padStart(3, '0')}`
 }
 
 export function persist(store: Store, book: Book, subject: string) {
@@ -138,43 +131,23 @@ export function persist(store: Store, book: Book, subject: string) {
     files.set(path, `${JSON.stringify(data, null, 2)}\n`)
   }
   const topics = book.topics.map(t => topic.parse(t)).sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3)))
-  const articles = book.articles.map(a => article.parse(a)).sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3)))
-  const ids = new Set(topics.map(t => t.id))
-  if (ids.size !== topics.length || new Set(articles.map(a => a.id)).size !== articles.length || articles.some(a => !ids.has(a.topicId)))
-    throw new Error('台账编号或关联有误')
+  if (new Set(topics.map(t => t.id)).size !== topics.length)
+    throw new Error('灵感编号重复')
   for (const t of topics) files.set(`topics/${t.id}.md`, formatTopic(t))
-  for (const a of articles) put(`articles/${a.id}.json`, a)
   put('state/delivery.json', state.parse(book.state))
-  const byTopic = new Map<string, string[]>()
-  for (const a of articles) {
-    if (!byTopic.has(a.topicId))
-      byTopic.set(a.topicId, [])
-    byTopic.get(a.topicId)!.push(a.id)
-  }
-  put('indexes/topics.json', topics.map(t => ({
-    id: t.id,
-    title: t.title,
-    status: t.status,
-    articles: byTopic.get(t.id) ?? []
-  })))
-  put('indexes/articles.json', articles)
-  const pending = topics.filter(t => t.source === 'manual' && t.status === 'pending')
+  put('indexes/topics.json', topics.map(({ id, title, status }) => ({ id, title, status })))
+  const pending = topics.filter(t => t.status === 'pending')
   const label = (s: string) => s.replace(/[<>[\]]/g, '')
-  files.set('README.md', [
-    '# Draft Flow 选题与文章台账',
+  files.set('README.md', `${[
+    '# Draft Flow 写作灵感',
     '',
-    '这里记录写作灵感和已送入微信公众号草稿箱的文章。入稿日期不代表发布日期。',
+    '[提交灵感](https://github.com/imba97/draft-flow-data/issues/new) · [作者灵感](indexes/topics.json) · [创作记录](https://github.com/imba97/draft-flow/releases)',
     '',
-    '[提交灵感](https://github.com/imba97/draft-flow-data/issues/new) · [全部选题](indexes/topics.json) · [文章索引](indexes/articles.json)',
+    '每次创作从公开资料和作者灵感中选题。入稿后只保留去重标记、编号和投递状态。',
     '',
     `## 待选的作者灵感（${pending.length}）`,
     '',
-    ...pending.slice(-30).reverse().map(t => `- [${t.id} ${label(t.title)}](topics/${t.id}.md)`),
-    '',
-    `## 最近入稿（共 ${articles.length} 篇）`,
-    '',
-    ...articles.slice(-20).reverse().map(a => `- ${a.draftedAt} [${a.id} ${label(a.title)}](articles/${a.id}.json) · [${a.topicId}](topics/${a.topicId}.md)`),
-    ''
-  ].join('\n'))
+    ...pending.slice(-30).reverse().map(t => `- [${t.id} ${label(t.title)}](topics/${t.id}.md)`)
+  ].join('\n').trimEnd()}\n`)
   store.commit(files, subject)
 }

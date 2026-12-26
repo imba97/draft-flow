@@ -2,7 +2,7 @@ import type { Book } from '../src/automation/data.ts'
 import type { Edition } from '../src/editor/compose.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { publish } from '../src/automation/publish.ts'
-import { creationNotes, findRelease, releaseRecord, rememberRelease } from '../src/automation/release.ts'
+import { creationNotes, findRelease, releaseRecord } from '../src/automation/release.ts'
 
 const pending = {
   article: {
@@ -12,18 +12,26 @@ const pending = {
     project: 'demo',
     title: '让工具代填文章信息',
     angle: '站内引用如何少写几行',
-    links: []
+    sources: [
+      'a'.repeat(64)
+    ]
   },
   sha: 'f'.repeat(40),
   run: '12345',
   signature: 'private-signature'
 }
 const book: Book = {
-  articles: [pending.article],
   topics: [],
   state: {
     lastRun: pending.run,
-    seen: {},
+    written: [
+      {
+        id: pending.article.id,
+        run: pending.run,
+        releaseRun: pending.run,
+        sources: pending.article.sources
+      }
+    ],
     failures: 0,
     paused: false
   }
@@ -124,7 +132,10 @@ it('每篇对应独立标签，只列公开的创作信息和两场圆桌', () =
 })
 it('未审核、未核实入稿、台账冲突或投递状态不明时不归档', () => {
   expect(() => creationNotes({ ...edition, reviews: [] }, options)).toThrow()
-  expect(() => releaseRecord({ ...book, articles: [] }, pending)).toThrow()
+  expect(() => releaseRecord({
+    ...book,
+    state: { ...book.state, written: [] }
+  }, pending)).toThrow()
   expect(() => releaseRecord({
     ...book,
     state: { ...book.state, pending }
@@ -209,13 +220,14 @@ describe('发布 GitHub Release 写入', () => {
   })
 })
 
-it('台账写入后可以按稿件或运行编号补发且不重复缓存', () => {
-  const copy = structuredClone(book)
-  rememberRelease(copy, receipt)
-  rememberRelease(copy, receipt)
-  expect(copy.state.recentReleases).toHaveLength(1)
-  expect(findRelease(copy, pending.run)).toEqual(receipt)
-  expect(findRelease(copy, pending.article.id)).toEqual(receipt)
-  copy.articles = []
-  expect(findRelease(copy, pending.article.id)).toBeUndefined()
+it('按入稿编号或原运行编号定位附件，不缓存选题和 Release 正文', () => {
+  expect(findRelease(book, pending.run)).toBe(pending.run)
+  expect(findRelease(book, pending.article.id)).toBe(pending.run)
+  expect(findRelease(book, 'DF-999')).toBeUndefined()
+  expect(JSON.stringify(book)).not.toContain(pending.article.title)
+  const auto = releaseRecord(book, {
+    ...pending,
+    article: { ...pending.article, topicId: undefined }
+  })
+  expect(auto.body).not.toMatch(/topics\/|articles\/|undefined/)
 })
