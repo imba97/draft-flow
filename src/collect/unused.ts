@@ -2,8 +2,8 @@ import type { State } from '../automation/data.ts'
 import type { Candidate } from './sources.ts'
 import { z } from 'zod'
 import { hash, writtenSchema } from '../automation/data.ts'
-import { base, endpoint } from '../automation/repo.ts'
-import { collect, decode, download } from './online.ts'
+import { base, repo } from '../automation/repo.ts'
+import { collect, download } from './online.ts'
 
 export function sourceKey(link: string) {
   const url = new URL(link)
@@ -42,8 +42,8 @@ export function unused(written: State['written']) {
 }
 
 export async function localCandidates(topic?: string) {
-  const raw = await download(`${endpoint}/contents/state/delivery.json?ref=main`)
-  const { written } = z.object({ written: writtenSchema }).parse(JSON.parse(decode(raw)))
+  const raw = await download(`https://raw.githubusercontent.com/${repo}/main/state/delivery.json`)
+  const { written } = z.object({ written: writtenSchema }).parse(JSON.parse(raw))
   const batch = await collect(topic, true)
   return {
     ...batch,
