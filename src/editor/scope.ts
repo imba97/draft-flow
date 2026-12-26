@@ -1,9 +1,11 @@
+import type { TextCaller } from '@ci-kit/roundtable'
 import type { Article, EvidenceSource } from './article.ts'
 import type { Coverage } from './blocks.ts'
 import type { Line } from './desk.ts'
 import type { Review } from './review.ts'
 import { z } from 'zod'
 import { parts, reviewScope } from './blocks.ts'
+import { ask } from './model.ts'
 import { reviewSchema } from './review.ts'
 
 export function prepareScope(article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, old?: Article) {
@@ -39,14 +41,59 @@ export function prepareScope(article: Article, sources: EvidenceSource[], extra:
 
   const keys = new Set(current.map(b => b.id).concat(sources.map(s => s.id)))
   const refs = z.array(z.string().refine(id => keys.has(id), '仅使用有效的块编号或来源编号'))
-  const coverage = z.strictObject(Object.fromEntries(requested.map(id => [id, refs])))
-    .describe('核实每个指定块后填写它直接依赖的来源及内容块编号。无依赖填空数组，不能遗漏未核对的块')
-  const schema = reviewSchema.extend({
-    issues: z.array(reviewSchema.shape.issues.element.extend({
-      target: z.enum(requested).describe('只能选本轮送审的块编号。原句和具体风险写入 reason')
-    })),
-    coverage
-  })
+  function schemaFor(ids: string[]) {
+    const coverage = z.strictObject(Object.fromEntries(ids.map(id => [id, refs])))
+      .describe('核实每个指定块后填写它直接依赖的来源及内容块编号。无依赖填空数组')
+    return reviewSchema.extend({
+      issues: z.array(reviewSchema.shape.issues.element.extend({
+        target: z.enum(ids).describe('只能选本批送审的块编号。原句和具体风险写入 reason')
+      })),
+      coverage
+    })
+  }
+
+  async function audit(call: TextCaller, rules: string, input: Record<string, unknown>) {
+    const groups: string[][] = []
+    for (let i = 0; i < requested.length; i += 22)
+      groups.push(requested.slice(i, i + 22))
+    // 分批只改变单次核对的工作量。整轮共用不可变稿件，全部成功才提交结果。
+    async function inspect(ids: string[]) {
+      const included = new Set(ids)
+      const batch = {
+        ...payload,
+        scope: ids,
+        article: entries(current.filter(b => included.has(b.id))),
+        readOnly: {
+          ...payload.readOnly,
+          ...entries(current.filter(b => allowed.has(b.id) && !included.has(b.id)))
+        }
+      }
+      const result = await ask(call, rules, {
+        ...input,
+        ...batch
+      }, schemaFor(ids))
+      if (groups.length > 1) {
+        result.resolved = result.resolved.filter(({ id }) => {
+          const prior = previous?.issues.find(i => i.id === id || i.number === id)
+          return prior && (included.has(prior.target) || removed.includes(prior.target))
+        })
+      }
+      return result
+    }
+    const batches = []
+    for (let i = 0; i < groups.length; i += 4)
+      batches.push(...await Promise.all(groups.slice(i, i + 4).map(inspect)))
+    return {
+      coverage: Object.fromEntries(batches.flatMap(b => Object.entries(b.coverage))),
+      issues: batches.flatMap(b => b.issues),
+      resolved: batches.flatMap(b => b.resolved),
+      coreGap: batches.find(b => b.coreGap)?.coreGap ?? null,
+      research: batches.map(b => b.research).filter(Boolean).join(' ') || undefined,
+      note: batches.map(b => b.note).join('\n'),
+      coverFeatureSource: batches[groups.findIndex(g => g.includes('coverFeature'))]?.coverFeatureSource
+    }
+  }
+
   function finish(report: Review, links: Record<string, string[]>, omitted: boolean) {
     const active = (id: string) => !(omitted && id === 'coverFeature')
     const checked = Object.keys(links).filter(active)
@@ -72,7 +119,8 @@ export function prepareScope(article: Article, sources: EvidenceSource[], extra:
   }
   return {
     payload,
-    schema,
+    schemaFor,
+    audit,
     record,
     current,
     finish

@@ -26,6 +26,9 @@ export async function restore(revise: string, out: string) {
     for (const item of prior) {
       if (!item.hash)
         break
+      const file = `article-round-${reviews.length + 1}.json`
+      if (existsSync(join(dir, file)))
+        await copyFile(join(dir, file), join(out, file))
       const coverage = coverageSchema.safeParse(item.coverage)
       reviews.push({
         ...item,

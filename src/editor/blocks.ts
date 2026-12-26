@@ -203,7 +203,7 @@ export function programTarget(reason: string, blocks: Part[]) {
   const snippet = reason.match(/「(.+?)」|“(.+?)”/s)
   const word = snippet?.[1] ?? snippet?.[2]?.split('”“')[0]
   if (word) {
-    const matches = blocks.filter(b => JSON.stringify(b.value).includes(word))
+    const matches = blocks.filter(b => (!reason.startsWith('原文发表于') || b.kind !== '依据') && JSON.stringify(b.value).includes(word))
     if (matches.length === 1)
       return matches[0]!.id
   }

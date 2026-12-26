@@ -14,7 +14,6 @@ import { renderMarkdown } from '../render/markdown.ts'
 import { figures, marker } from '../render/media.ts'
 import { programTarget } from './blocks.ts'
 import { preferences, standards } from './guidance.ts'
-import { ask } from './model.ts'
 import { measure, shortfall } from './plan.ts'
 import { assess, phases } from './review.ts'
 import { prepareScope } from './scope.ts'
@@ -213,7 +212,7 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
       : '修订', checks.length))
   }
   const { coverage, ...verdict } = scope.record.requested.length
-    ? await ask(call, rules('review'), {
+    ? await scope.audit(call, rules('review'), {
         round,
         phase: phases[round - 1],
         outline: outline && {
@@ -226,7 +225,6 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
         length: measure(main.body),
         instruction,
         sources,
-        ...scope.payload,
         checks,
         previous: previous && {
           round: previous.round,
@@ -234,7 +232,7 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
           note: previous.note,
           coreGap: previous.coreGap
         }
-      }, scope.schema)
+      })
     : {
         coverage: {},
         issues: [],

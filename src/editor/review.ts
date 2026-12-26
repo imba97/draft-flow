@@ -23,7 +23,7 @@ const resolutionSchema = z.strictObject({
 })
 
 export const reviewSchema = z.strictObject({
-  issues: z.array(issueSchema).describe('同一根因只报一次。与 checks 重复时沿用对应校验 ID，不要另起 ID'),
+  issues: z.array(issueSchema).describe('同一块内同一根因只报一次。与 checks 重复时沿用对应校验 ID，不要另起 ID'),
   resolved: z.array(resolutionSchema).describe('已核实解决或撤销的上轮问题，首轮留空'),
   coverFeatureSource: nullableText.optional().describe('支持封面小字的原文编号，如 S1。无小字、无法核实或不适合时填 null，自动省略小字'),
   coreGap: nullableText.transform(value => !value || /^(?:无|没有|无缺口|无核心素材缺口|无核心缺口|无缺失|不适用|none|null|n\/?a)[。.!！]?$/i.test(value)
@@ -117,12 +117,18 @@ export function assess(verdict: Verdict, previous: Review | undefined, checks: I
         check.severity = issue.severity
       continue
     }
-    reported.push({
-      ...issue,
-      id: key.startsWith('校验-')
-        ? `模型-${key}`
-        : key
-    })
+    // 同一错误可能同时出现在摘要和正文；两个位置都要进入修订范围。
+    const collision = [
+      ...prior,
+      ...reported
+    ].some(i => i.id === key && i.target !== issue.target)
+    const name = key.startsWith('校验-')
+      ? `模型-${key}`
+      : key
+    const id = collision
+      ? `${name.slice(0, 56)}-${issue.target.slice(0, 22)}`
+      : name
+    reported.push({ ...issue, id })
   }
   const resolved: Verdict['resolved'] = []
   for (const issue of prior) {

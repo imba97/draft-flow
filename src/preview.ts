@@ -4,6 +4,7 @@ import { mkdir, mkdtemp } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { compose } from './editor/compose.ts'
 import { createModel } from './editor/model.ts'
+import { reviewReport } from './editor/report.ts'
 import { read, save } from './editor/session.ts'
 import { render } from './render/preview.ts'
 
@@ -29,6 +30,7 @@ export async function preview(options: Options, log: (message: string) => void) 
   if (!edition)
     return
 
+  await reviewReport(out, edition.reviews)
   await render(edition, out)
   for (const warning of edition.warnings)
     console.warn(warning)

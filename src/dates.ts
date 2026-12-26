@@ -32,6 +32,8 @@ export function staleTimeIssues(text: string, sources: Source[], today: string) 
     if (publishedOn.slice(0, 4) !== year) {
       terms.add('今年')
       terms.add('去年')
+      for (const match of body.matchAll(/(?:[一二两三四五六七八九十几]+|\d+)\s*年前/g))
+        terms.add(match[0])
     }
     if (publishedOn.slice(0, 7) !== today.slice(0, 7)) {
       for (const word of [

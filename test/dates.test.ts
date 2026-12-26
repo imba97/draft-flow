@@ -14,6 +14,14 @@ it('在旧句前面拼上原文年份，仍然应当修改过期的近况', () =
   expect(issues[0]).toContain(source.publishedOn)
 })
 
+it('旧博客相对年数不照搬，保留引用、时长和明确的参照时间', () => {
+  const materials = [
+    { ...source, body: '这是一个四年前的项目' }
+  ]
+  expect(staleTimeIssues('这是一个四年前的项目', materials, '2026-12-19')[0]).toContain('四年前')
+  expect(staleTimeIssues('当时项目已经写了四年。原话是“这是一个四年前的项目”', materials, '2026-12-19')).toEqual([])
+})
+
 it('按写稿时的年月判断，保留当年仍然准确的时间词', () => {
   expect(staleTimeIssues('今年有过几次重构', [source], '2025-12-01')).toEqual([])
   expect(staleTimeIssues('今年有过几次重构', [source], '2026-01-01')).toHaveLength(1)
