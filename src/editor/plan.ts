@@ -39,6 +39,7 @@ export type Outline = z.infer<typeof outlineSchema> & { target: number[], omit?:
 
 export interface Context {
   guide?: string
+  discussion?: { name: string, content: string }[]
   angle: string
   sources: EvidenceSource[]
   instruction?: string

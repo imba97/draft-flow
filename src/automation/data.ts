@@ -158,7 +158,7 @@ export function persist(store: Store, book: Book, subject: string) {
     articles: byTopic.get(t.id) ?? []
   })))
   put('indexes/articles.json', articles)
-  const pending = topics.filter(t => t.status === 'pending')
+  const pending = topics.filter(t => t.source === 'manual' && t.status === 'pending')
   const label = (s: string) => s.replace(/[<>[\]]/g, '')
   files.set('README.md', [
     '# Draft Flow 选题与文章台账',
@@ -167,7 +167,7 @@ export function persist(store: Store, book: Book, subject: string) {
     '',
     '[提交灵感](https://github.com/imba97/draft-flow-data/issues/new) · [全部选题](indexes/topics.json) · [文章索引](indexes/articles.json)',
     '',
-    `## 待选题（${pending.length}）`,
+    `## 待选的作者灵感（${pending.length}）`,
     '',
     ...pending.slice(-30).reverse().map(t => `- [${t.id} ${label(t.title)}](topics/${t.id}.md)`),
     '',

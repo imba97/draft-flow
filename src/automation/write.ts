@@ -13,11 +13,11 @@ import { hash, nextId } from './data.ts'
 import { creationNotes } from './release.ts'
 import { report } from './summary.ts'
 import { dir, out, plan, route } from './task.ts'
-import { changed, choices, discover, evaluation, history, link, organize, version } from './topics.ts'
+import { choices, history, link, version } from './topics.ts'
 
 export async function write() {
   const task = await plan()
-  const { book, candidates, mode, explicit } = task
+  const { book, candidates, explicit } = task
   const call = createModel()
   async function topicStep<T>(name: string, run: (model: typeof call) => Promise<T>) {
     const usage = {
@@ -37,25 +37,13 @@ export async function write() {
     await save(dir, 'plan.json', task)
     await route(step)
   }
-  if (mode === 'organize') {
-    await topicStep('整理', ai => organize(ai, book))
-    return done('save')
-  }
-  if (!explicit) {
-    const count = book.topics.length
-    report('素材变动', changed(book, candidates).length)
-    await topicStep('挖掘', ai => discover(ai, book, candidates))
-    report('新增选题', book.topics.length - count)
-  }
-  if (mode === 'discover')
-    return done('save')
   const options = await topicStep('匹配', ai => choices(ai, book, candidates, explicit))
   if (!options.length) {
     if (explicit)
       throw new Error('指定选题无素材')
-    book.state.evaluated = evaluation(book)
     return done('save')
   }
+  report('本次可选素材', options.length, '本次最多创作 1 篇')
   await mkdir(out, { recursive: true })
   const input = {
     out,
@@ -86,10 +74,8 @@ export async function write() {
     report('复用检查点，重试未完成的阶段')
     edition = await compose(input, config)
   }
-  if (!edition && !insufficient) {
-    book.state.evaluated = evaluation(book)
+  if (!edition && !insufficient)
     return done('save')
-  }
   const verdict = edition?.reviews.at(-1)
   if (edition && !verdict?.hash)
     throw new Error('审核中断')
@@ -98,6 +84,8 @@ export async function write() {
   let target: Topic
   if (t) {
     target = t
+    if (target.source === 'ai')
+      target.angle = selected.angle
   }
   else {
     target = {

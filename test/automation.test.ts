@@ -7,7 +7,7 @@ import { reconcile, settle, signature } from '../src/automation/delivery.ts'
 import { syncIssues } from '../src/automation/issues.ts'
 import { nextStep } from '../src/automation/job.ts'
 import { base, endpoint, readBatch } from '../src/automation/repo.ts'
-import { changed, discover, evaluation, history, matchIdeas, organize, reopen, version } from '../src/automation/topics.ts'
+import { choices, history, matchIdeas, reopen, version } from '../src/automation/topics.ts'
 
 function empty(): Store {
   const files = new Map<string, string>()
@@ -106,38 +106,35 @@ it('写入失败或保存后作者修改时不回复不关闭', async () => {
     expect(request.mock.calls).toHaveLength(fail ? 1 : 2)
   }
 })
-it('空跑不调用 AI，忽略生成的仓库与顺序，发生实质变化时挖掘', async () => {
-  const store = empty()
-  const book = loadBook(store)
-  const call = vi.fn(async () => ({
-    provider: 'test',
-    model: 'demo',
-    value: '',
-    structured: {
-      ideas: [
-        { index: 0, title: '测试主题', angle: '如何使用' }
-      ]
-    }
-  }))
+it('创作时重新选题，不复用预选角度或写入候选，跳过数据仓库和未更新的失败素材', async () => {
+  const book = loadBook(empty())
+  const call = vi.fn()
   const candidates = [
     c,
     { ...c, repo: base }
   ]
-  expect(changed(book, candidates)).toEqual([c])
-  await discover(call, book, candidates)
-  await discover(call, book, candidates.reverse())
-  expect(call).toHaveBeenCalledTimes(1)
+  book.state.evaluated = hash([])
+  book.state.seen[hash(c.repo)] = version(c)
+  book.topics.push({
+    source: 'ai',
+    id: 'TP-001',
+    title: '旧题',
+    version: version(c),
+    status: 'pending',
+    link: c.repo,
+    issueNumbers: [],
+    angle: '旧角度'
+  })
   expect(nextStep(book, 'create', '1', true, false, candidates)).toBe('check')
-  expect(nextStep(book, 'discover', '1', true, false, candidates)).toBe('done')
-  book.state.evaluated = evaluation(book)
-  expect(nextStep(book, 'create', '1', true, false, candidates)).toBe('done')
-  expect(nextStep(book, 'create', '1', false, true, candidates)).toBe('check')
-  expect(changed(book, [
-    { ...c, summary: '更新' }
-  ])).toHaveLength(1)
-  book.state.organized = evaluation(book)
-  await organize(call, book)
-  expect(call).toHaveBeenCalledTimes(1)
+  expect(await choices(call, book, candidates, false)).toEqual([
+    { c }
+  ])
+  expect(book.topics).toHaveLength(1)
+  book.topics[0]!.status = 'failed'
+  expect(nextStep(book, 'create', '2', true, false, candidates)).toBe('done')
+  expect(await choices(call, book, candidates, false)).toEqual([])
+  expect(nextStep(book, 'create', '3', false, true, candidates)).toBe('check')
+  expect(call).not.toHaveBeenCalled()
 })
 it('未核实投递只核对，成功后原子记账，同一次运行不重复写稿', async () => {
   const store = empty()

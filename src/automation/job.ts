@@ -14,7 +14,7 @@ import { findRelease, releaseRecord, rememberRelease } from './release.ts'
 import { withStore } from './repo.ts'
 import { report } from './summary.ts'
 import { dir, modeSchema, plan, route, snapshot } from './task.ts'
-import { changed, evaluation, link, pool } from './topics.ts'
+import { available, link, pendingIdeas, reopen } from './topics.ts'
 import { wx } from './wechat.ts'
 import { write } from './write.ts'
 
@@ -22,21 +22,14 @@ export function nextStep(book: Book, mode: Mode, run: string, scheduled: boolean
   const { state } = book
   if (mode === 'resume')
     return state.pending ? 'recover' : 'resume'
-  if (mode === 'organize') {
-    return pool(book).length && state.organized !== evaluation(book)
-      ? 'write'
-      : 'done'
-  }
-  if (mode === 'discover') {
-    return changed(book, candidates).length
-      ? 'write'
-      : 'done'
-  }
   if (state.pending)
     return 'recover'
   if (state.lastRun === run || (scheduled && state.paused))
     return 'done'
-  if (explicit || changed(book, candidates).length || (pool(book).length && state.evaluated !== evaluation(book)))
+  // 在创建任务的快照前恢复有新证据的选题，后续匹配与研究沿用同一份结果。
+  if (!explicit)
+    reopen(book, candidates)
+  if (explicit || available(book, candidates).length || pendingIdeas(book).length)
     return 'check'
   return 'done'
 }
@@ -72,7 +65,7 @@ async function prepare(store: Store) {
   }
   const explicit = Boolean(topic)
   let candidates: Candidate[] = []
-  if (mode === 'discover' || (mode === 'create' && !book.state.pending && book.state.lastRun !== run && !(scheduled && book.state.paused))) {
+  if (mode === 'create' && !book.state.pending && book.state.lastRun !== run && !(scheduled && book.state.paused)) {
     const result = await collect(topic || undefined, true)
     candidates = result.candidates
     // 外部 Issue 链接不在个人动态里，失败时仍要能检测 README 更新。
@@ -149,7 +142,7 @@ async function finish(store: Store) {
     ? 'chore: record verified draft'
     : 'chore: update delivery status')
 
-  report('台账条目', book.articles.length, '待选', pool(book).length, '暂停', book.state.paused)
+  report('台账条目', book.articles.length, '待选灵感', pendingIdeas(book).length, '暂停', book.state.paused)
   await route(['verified', 'resume', 'absent'].includes(result)
     ? 'done'
     : 'blocked')

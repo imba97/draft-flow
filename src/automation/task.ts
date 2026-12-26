@@ -11,8 +11,6 @@ export const out = `${dir}/draft`
 export const modeSchema = z.enum([
   'create',
   'issues',
-  'discover',
-  'organize',
   'resume',
   'release',
   'confirm-empty',

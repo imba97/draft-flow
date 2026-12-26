@@ -88,11 +88,13 @@ export async function compose(session: Session, options: Options) {
   let plan: Outline | undefined
   const reviews: Review[] = []
   let template: string | undefined
+  let discussion: Line[] | undefined
   const context = () => ({
     sources,
     angle,
     instruction,
-    guide: template
+    guide: template,
+    discussion
   })
 
   async function investigate(name: string, gap?: string) {
@@ -165,6 +167,7 @@ export async function compose(session: Session, options: Options) {
       return
     angle = selected.angle
     template = selected.template
+    discussion = selected.discussion
     sources = selected.sources
     files = selected.files
     const questions = await investigate('research')
