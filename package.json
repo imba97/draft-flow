@@ -24,8 +24,10 @@
     "prepare": "simple-git-hooks"
   },
   "dependencies": {
-    "@ci-kit/ai": "0.6.1",
-    "@ci-kit/roundtable": "0.6.1",
+    "@ci-kit/ai": "0.7.0",
+    "@ci-kit/pipeline": "0.7.0",
+    "@ci-kit/review": "0.7.0",
+    "@ci-kit/roundtable": "0.7.0",
     "@initx-plugin/env": "^0.4.4",
     "@resvg/resvg-js": "^2.6.2",
     "cac": "^7.1.1",

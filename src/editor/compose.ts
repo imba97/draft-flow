@@ -2,15 +2,16 @@ import type { TextCaller } from '@ci-kit/roundtable'
 import type { collect } from '../collect/online.ts'
 import type { Catalog } from '../collect/research.ts'
 import type { Article, EvidenceSource } from './article.ts'
-import type { Line, Stage } from './desk.ts'
+import type { Line, Meeting } from './desk.ts'
+import type { RetryOptions, Runtime } from './pipeline.ts'
 import type { Outline } from './plan.ts'
 import type { Review } from './review.ts'
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { catalog } from '../collect/research.ts'
 import { articleSchema, excerpt, review, rules, savedArticleSchema } from './article.ts'
 import { InvalidCheckpoint, sourceList } from './checkpoint.ts'
-import { discuss } from './desk.ts'
+import { openDesk } from './desk.ts'
 import { ask } from './model.ts'
+import { InterruptedStep, runEditor } from './pipeline.ts'
 import { maxSources, measure, outline, research } from './plan.ts'
 import { restore } from './restore.ts'
 import { confirmed, phases } from './review.ts'
@@ -22,7 +23,7 @@ import { describe, writeBody } from './write.ts'
 
 export class InsufficientMaterial extends Error {}
 
-export interface Options {
+export interface Options extends RetryOptions {
   topic?: string
   instruction?: string
   revise?: string
@@ -37,48 +38,21 @@ export interface Session {
   batch?: Awaited<ReturnType<typeof collect>>
 }
 
-export interface Meeting {
-  title: string
-  stage: Stage
-  lines: Line[]
-  status: string
-}
-
 export { sourceList } from './checkpoint.ts'
+export type { Meeting } from './desk.ts'
 export { selectionSchema } from './select.ts'
 export { save } from './session.ts'
 
-export async function compose(session: Session, options: Options) {
+export function compose(session: Session, options: Options) {
+  return runEditor(session.out, options, runtime => edit(session, options, runtime))
+}
+
+async function edit(session: Session, options: Options, runtime: Runtime) {
   const { out, log } = session
   const { topic, instruction, revise } = options
   const warnings: string[] = []
-  const { call, step, metrics } = await journal(out, session.call, log, warnings)
-  const meetings: Meeting[] = []
-  const roundDir = join(out, 'roundtable')
-  await mkdir(roundDir, { recursive: true })
-
-  async function meeting(stage: Stage, input: unknown) {
-    if (options.roundtable === false)
-      return []
-    log(stage === 'material'
-      ? '万事屋正在翻素材'
-      : '万事屋正在读初稿')
-    try {
-      const result = await step(`meeting-${stage}`, () => discuss(stage, input, roundDir, call))
-      meetings.push(result)
-      await save(roundDir, 'sessions.json', meetings)
-      if (!result.lines.length)
-        warnings.push(`圆桌 ${stage} 未收到有效发言`)
-      log(`圆桌收到 ${result.lines.length} 条发言`)
-      return result.lines
-    }
-    catch (error) {
-      if (error instanceof InvalidCheckpoint)
-        throw error
-      warnings.push(`圆桌 ${stage} 暂不可用，本次跳过`)
-      return []
-    }
-  }
+  const { call, step, metrics, hasStep } = await journal(out, session.call, log, warnings, runtime.stage)
+  const { meetings, meeting } = await openDesk(out, call, step, log, warnings, options.roundtable)
 
   let sources: EvidenceSource[]
   let draft: Article
@@ -98,6 +72,14 @@ export async function compose(session: Session, options: Options) {
 
   async function investigate(name: string, gap?: string) {
     log(gap ? '按材料缺口补查资料' : '编辑正在研究问题、选择查证材料')
+    const refresh = name.replace('research-', 'catalog-')
+    // 旧任务已完成补查却没有独立的目录检查点，不为它补发网络请求。
+    if (gap && files?.revision === 'HEAD' && (!hasStep(name) || hasStep(refresh))) {
+      const url = `https://github.com/${files.repo}`
+      log('补查前重新读取仓库目录')
+      files = await step(refresh, () => catalog(url, warnings, gap))
+      await save(out, 'catalog.json', files)
+    }
     const result = await step(name, () => research(call, context(), files, warnings, gap))
     sources = sourceList.parse(result.sources)
     await save(out, 'sources.json', sources)
@@ -221,7 +203,19 @@ export async function compose(session: Session, options: Options) {
         article = savedArticleSchema.parse(revised)
       }
       const { article: reviewed, ...result } = await step(`review-${attempt + 1}`, () =>
-        review(call, article, sourceList.parse(sources), excerpt(article, comments), previous, previous && previousArticle, instruction, plan, previous ? undefined : comments, confirmed(reviews)))
+        review(
+          call,
+          article,
+          sourceList.parse(sources),
+          excerpt(article, comments),
+          previous,
+          previous && previousArticle,
+          instruction,
+          plan,
+          previous ? undefined : comments,
+          confirmed(reviews),
+          runtime.execution
+        ))
       article = savedArticleSchema.parse(reviewed)
       reviews.push(result)
     }
@@ -232,7 +226,9 @@ export async function compose(session: Session, options: Options) {
         ? error.message
         : '调用失败'
       interrupted = true
-      warnings.push('本轮编辑或审核中断，已保留待核对的稿件，可使用 --resume 继续。')
+      warnings.push(error instanceof InterruptedStep
+        ? error.message
+        : '本轮编辑或审核中断，已保留待核对的稿件，可使用 --resume 继续。')
       reviews.push({
         hash: '',
         pass: false,

@@ -1,12 +1,15 @@
+import type { Execution, Meter } from '@ci-kit/review'
 import type { TextCaller } from '@ci-kit/roundtable'
 import type { Article, EvidenceSource } from './article.ts'
 import type { Coverage } from './blocks.ts'
 import type { Line } from './desk.ts'
 import type { Review } from './review.ts'
 import { z } from 'zod'
+import { auditBatches, batchSize } from './audit.ts'
 import { parts, reviewScope } from './blocks.ts'
 import { ask } from './model.ts'
 import { reviewSchema } from './review.ts'
+import { track } from './usage.ts'
 
 export function prepareScope(article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, old?: Article) {
   const prior = previous?.coverage
@@ -52,12 +55,8 @@ export function prepareScope(article: Article, sources: EvidenceSource[], extra:
     })
   }
 
-  async function audit(call: TextCaller, rules: string, input: Record<string, unknown>) {
-    const groups: string[][] = []
-    for (let i = 0; i < requested.length; i += 22)
-      groups.push(requested.slice(i, i + 22))
-    // 分批只改变单次核对的工作量。整轮共用不可变稿件，全部成功才提交结果。
-    async function inspect(ids: string[]) {
+  async function audit(call: TextCaller, rules: string, input: Record<string, unknown>, execution?: Execution) {
+    async function inspect(ids: string[], record: Meter) {
       const included = new Set(ids)
       const batch = {
         ...payload,
@@ -68,11 +67,11 @@ export function prepareScope(article: Article, sources: EvidenceSource[], extra:
           ...entries(current.filter(b => allowed.has(b.id) && !included.has(b.id)))
         }
       }
-      const result = await ask(call, rules, {
+      const result = await ask(track(call, record), rules, {
         ...input,
         ...batch
       }, schemaFor(ids))
-      if (groups.length > 1) {
+      if (requested.length > batchSize) {
         result.resolved = result.resolved.filter(({ id }) => {
           const prior = previous?.issues.find(i => i.id === id || i.number === id)
           return prior && (included.has(prior.target) || removed.includes(prior.target))
@@ -80,9 +79,8 @@ export function prepareScope(article: Article, sources: EvidenceSource[], extra:
       }
       return result
     }
-    const batches = []
-    for (let i = 0; i < groups.length; i += 4)
-      batches.push(...await Promise.all(groups.slice(i, i + 4).map(inspect)))
+    const round = (previous?.round ?? 0) + 1
+    const batches = await auditBatches(payload.article, round, { rules, input, payload }, inspect, execution)
     return {
       coverage: Object.fromEntries(batches.flatMap(b => Object.entries(b.coverage))),
       issues: batches.flatMap(b => b.issues),
@@ -90,7 +88,7 @@ export function prepareScope(article: Article, sources: EvidenceSource[], extra:
       coreGap: batches.find(b => b.coreGap)?.coreGap ?? null,
       research: batches.map(b => b.research).filter(Boolean).join(' ') || undefined,
       note: batches.map(b => b.note).join('\n'),
-      coverFeatureSource: batches[groups.findIndex(g => g.includes('coverFeature'))]?.coverFeatureSource
+      coverFeatureSource: batches.find(b => Object.hasOwn(b.coverage, 'coverFeature'))?.coverFeatureSource
     }
   }
 

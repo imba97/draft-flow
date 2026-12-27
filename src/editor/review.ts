@@ -4,7 +4,7 @@ import { coverageSchema } from './blocks.ts'
 
 export const phases = ['全面审核', '修订复核', '最终核对'] as const
 const text = z.string().trim().min(1)
-// 显式保留空字符串边界，让 Zod 输出 ci-kit 0.6.1 支持的 anyOf 而非多值 type。
+// 显式保留空字符串边界，让 Zod 输出 工具接口支持的 anyOf 而非多值 type。
 const nullableText = z.string().trim().min(0).nullable()
 const id = text.max(80).describe('用简短且唯一的根因名称作 ID，例如“分配建议写成亲历”。同一问题跨轮复用原 ID')
 const severity = z.enum(['建议', '修订', '阻断'])
@@ -90,7 +90,7 @@ function repeatedCheck(issue: Issue, check: Issue) {
   return text.includes(quote[1]!) && text.includes(normalize(quote[2]!)) && /逐字|原文中找不到|引文不/.test(report)
 }
 
-function passes(round: number, issues: Issue[]) {
+export function passes(round: number, issues: Issue[]) {
   return !issues.some(i => i.severity === '阻断' || (round < phases.length && i.severity === '修订'))
 }
 

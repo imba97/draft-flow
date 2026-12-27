@@ -1,6 +1,7 @@
 import type { Article, EvidenceSource } from './article.ts'
 import type { Line } from './desk.ts'
 import { createHash } from 'node:crypto'
+import { compareSnapshots, createSnapshot } from '@ci-kit/review'
 import { z } from 'zod'
 import { articleMarkdown } from '../render/markdown.ts'
 import { figures, marker } from '../render/media.ts'
@@ -117,17 +118,32 @@ export function reviewScope(article: Article, sources: EvidenceSource[], extra: 
     digest(s)
   ]))
   const old = new Map(prior?.blocks.map(b => [b.id, b]))
-  const removed = [
-    ...old.keys()
-  ].filter(id => !current.some(b => b.id === id))
-  const changed = current.filter(b => prior && old.get(b.id)?.hash !== b.hash).map(b => b.id)
+  // 用已保存的摘要对比，旧稿无需反向还原原文和素材。
+  function snapshot(blocks: Pick<Part, 'id' | 'kind' | 'hash'>[], refs: Record<string, string>) {
+    return createSnapshot({
+      blocks: blocks.map(({ id, kind, hash }) => ({ id, kind, value: hash })),
+      sources: Object.entries(refs).map(([id, value]) => ({ id, value }))
+    })
+  }
+  const diff = compareSnapshots(prior && snapshot(prior.blocks, prior.versions), snapshot(current, versions))
+  const { removed } = diff
+  const edits = new Set([
+    ...diff.added,
+    ...diff.changed
+  ])
+  const changed = prior
+    ? current.filter(b => edits.has(b.id)).map(b => b.id)
+    : []
   const dirty = new Set([
     ...changed,
     ...removed
   ])
   const required = new Set(changed)
   const affected: string[] = []
-  const updatedSources = Object.keys(prior?.versions ?? {}).filter(id => versions[id] !== prior!.versions[id])
+  const updatedSources = [
+    ...diff.sources.changed,
+    ...diff.sources.removed
+  ]
   const body = current.filter(b => b.start !== undefined)
   const previousBody = prior?.blocks.filter(b => b.id.startsWith('paragraph')) ?? []
   const positions = previousBody.map(b => b.id)

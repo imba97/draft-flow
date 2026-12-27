@@ -30,21 +30,50 @@ async function request(url: string) {
     }
   })
   if (!response.ok) {
-    if (response.status < 500 && response.status !== 408)
-      throw new PermanentError(`HTTP ${response.status}`)
-    throw new Error(`HTTP ${response.status}`)
+    const limited = response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')
+    const reset = response.headers.get('x-ratelimit-reset')
+    const at = limited && reset && /^\d{10}$/.test(reset)
+      ? `，额度重置时间 ${new Date(Number(reset) * 1000).toISOString()}`
+      : ''
+    throw new SourceFailure(`HTTP ${response.status}${limited ? '，请求频率受限' : ''}${at}`, response.status >= 500 || response.status === 408)
   }
   const body = await response.text()
   if (!body.trim())
-    throw new Error('来源为空')
+    throw new SourceFailure('响应为空', true)
   return body
 }
 
-class PermanentError extends Error {}
+export class SourceFailure extends Error {
+  readonly retryable: boolean
+
+  constructor(message: string, retryable = false) {
+    super(message)
+    this.retryable = retryable
+  }
+}
+
+// 只输出固定诊断，不拼接响应正文、带查询串的地址或底层异常消息。
+export function sourceReason(error: unknown) {
+  if (error instanceof SourceFailure)
+    return error.message
+  if (error instanceof SyntaxError)
+    return 'JSON 格式无效'
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError')
+      return '请求超时或取消'
+    const cause = error.cause
+    const code = cause && typeof cause === 'object' && 'code' in cause
+      ? cause.code
+      : undefined
+    if (typeof code === 'string' && /^(?:ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT)$/.test(code))
+      return `网络异常 ${code}`
+  }
+  return '连接或读取失败'
+}
 
 export async function download(url: string) {
   return request(url).catch((error) => {
-    if (error instanceof PermanentError)
+    if (error instanceof SourceFailure && !error.retryable)
       throw error
     return request(url)
   })
@@ -115,8 +144,8 @@ export async function collect(topic?: string, all = false) {
         throw new Error('解析后没有候选')
       return entries
     }
-    catch {
-      warnings.push(`未能读取候选来源 ${url}`)
+    catch (error) {
+      warnings.push(`未能读取候选来源 ${url}（${sourceReason(error)}）`)
       return []
     }
   }

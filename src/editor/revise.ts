@@ -6,7 +6,7 @@ import { articleSchema, figureSchema, rules, validBranch } from './article.ts'
 import { parts, patchBody } from './blocks.ts'
 import { preferences } from './guidance.ts'
 import { ask } from './model.ts'
-import { passages } from './write.ts'
+import { evidenceSchema, quoteBook } from './quotes.ts'
 
 const aliases: Record<string, string> = {
   文章标题: 'title',
@@ -25,7 +25,8 @@ export function locate(task: Assignment) {
     return
   const blocks = parts(previous, review.coverage)
   const shape: Record<string, z.ZodType> = {}
-  const quotes = passages(task.sources)
+  const claim = evidenceSchema.shape.claim.min(6).describe('逐字摘取修订后稿件中需要证明的一句或一个完整分句。不能摘自旧依据、审稿意见或来源，不要改写')
+  const { quotes, choice } = quoteBook(task.sources, claim)
   for (const { target } of issues) {
     const key = target.trim()
     const diagram = key.match(/^(?:技术图|图)\s*(\d+)$/)
@@ -48,10 +49,7 @@ export function locate(task: Assignment) {
       shape[name] = figureSchema.refine(f => f.kind !== 'branch' || validBranch(f))
     }
     else if (name.startsWith('evidence')) {
-      shape[name] = z.strictObject({
-        claim: articleSchema.shape.evidence.element.shape.claim,
-        index: z.number().int().min(0).max(quotes.length - 1)
-      })
+      shape[name] = choice
     }
     else if (name === 'aside') {
       shape[name] = z.literal(false).describe('移除有问题的彩蛋')
@@ -78,13 +76,49 @@ export async function manualTargets(call: TextCaller, task: Assignment) {
   }))
 }
 
+// 引文是来源中的原话，局部修订后的主张也必须能在本轮可见稿件中定位。
+function revisionSchema({ shape, blocks }: NonNullable<ReturnType<typeof locate>>) {
+  const keys = Object.keys(shape).filter(id => id.startsWith('evidence'))
+  return z.strictObject(shape).superRefine((patch, ctx) => {
+    if (!keys.length)
+      return
+    const text = blocks.flatMap(({ id, value }) => {
+      if (id.startsWith('evidence') || id === 'aside')
+        return []
+      const updated = patch[id] ?? value
+      if (typeof updated === 'string')
+        return [updated]
+      if (id === 'cover' && Array.isArray(updated))
+        return updated.map(String)
+      if (id.startsWith('diagram')) {
+        const diagram = figureSchema.parse(updated)
+        return [
+          diagram.title,
+          ...diagram.steps.flatMap(s => [s.label, s.detail])
+        ]
+      }
+      return []
+    })
+    for (const key of keys) {
+      const entry = evidenceSchema.safeParse(patch[key])
+      if (entry.success && !text.some(t => t.includes(entry.data.claim))) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key, 'claim'],
+          message: '请直接复制修订后正文、标题、摘要、封面或图中的连续原话，不可引用已删去的表述'
+        })
+      }
+    }
+  })
+}
+
 export async function reviseParts(call: TextCaller, task: Assignment, scope: NonNullable<ReturnType<typeof locate>>) {
   const { blocks, issues, shape, quotes } = scope
   const previous = task.previous!
   const patch = await ask(call, [
     rules('write'),
     preferences('metadata'),
-    '只修订授权字段，其他内容只作上下文。按问题编号逐项核对，避免扩大改动。依据只用给出的 quotes 编号。'
+    '只修订授权字段，其他内容只作上下文。按问题编号逐项核对，避免扩大改动。依据只用 quotes 的显式 ID。逐字核对引文，原句跨段时连选相邻 ID。claim 必须逐字复制 blocks 里本轮实际保留的正文或图文原句。选不到完整依据就只选原句中可独立核实的分句，不要自行概括。不得重新引入 confirmed 中已纠正的断言。'
   ].join('\n'), {
     instruction: task.instruction,
     angle: task.angle,
@@ -95,7 +129,7 @@ export async function reviseParts(call: TextCaller, task: Assignment, scope: Non
       ? quotes
       : undefined,
     blocks: Object.fromEntries(blocks.map(b => [b.id, b.value]))
-  }, z.strictObject(shape))
+  }, revisionSchema(scope))
   const next = articleSchema.strip().parse(previous)
   const graphics = figures(previous)
   for (const key of Object.keys(shape)) {
@@ -105,8 +139,7 @@ export async function reviseParts(call: TextCaller, task: Assignment, scope: Non
       graphics[Number(key.slice(7))] = figureSchema.parse(patch[key])
     }
     else if (key.startsWith('evidence')) {
-      const { index, claim } = patch[key] as { index: number, claim: string }
-      next.evidence[Number(key.slice(8))] = { claim, ...quotes[index]! }
+      next.evidence[Number(key.slice(8))] = evidenceSchema.parse(patch[key])
     }
     else if (key === 'aside') {
       delete next.aside

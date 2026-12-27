@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import MarkdownIt from 'markdown-it'
 import { z } from 'zod'
 import lengths from '../../content-hub/writing/lengths.json' with { type: 'json' }
+import { sourceReason } from '../collect/online.ts'
 import { supplement } from '../collect/research.ts'
 import { marker } from '../render/media.ts'
 import { relevant } from './context.ts'
@@ -66,9 +67,11 @@ export async function research(call: TextCaller, context: Context, catalog: Cata
       const entry = await supplement(catalog!, index)
       if (entry.body)
         return entry
+      warnings.push(`没有读到补充资料 ${file}（清理后无有效正文）`)
     }
-    catch {}
-    warnings.push(`没有读到补充资料 ${file}`)
+    catch (error) {
+      warnings.push(`没有读到补充资料 ${file}（${sourceReason(error)}）`)
+    }
   }))
   const sources = [...context.sources]
   for (const item of additions) {

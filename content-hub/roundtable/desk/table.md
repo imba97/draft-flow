@@ -2,9 +2,16 @@
 title: 万事屋公众号吐槽
 durationMs: 300000
 maxPoolTokens: 24000
-threshold: 0.5
-onVeto: re-propose
-maxAttempts: 2
+mode: conversation
+maxAttempts: 1
+discussion:
+  opening:
+    seat: gintoki
+    timeoutMs: 45000
+    fallback: continue
+  speaking:
+    minStatements: 4
+    maxStatements: 5
 reasoningEffort: low
 ---
 

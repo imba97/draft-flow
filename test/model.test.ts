@@ -88,8 +88,8 @@ it('写稿工具约束封面、图、证据和可选彩蛋', async () => {
   expect(sent?.properties.evidence?.items?.required).toEqual(['claim', 'source', 'quote'])
   expect(sent?.properties.evidence?.items?.properties?.quote).toMatchObject({
     minLength: 6,
-    maxLength: 120,
-    description: expect.stringContaining('6 到 120')
+    maxLength: 400,
+    description: expect.stringContaining('6 到 400')
   })
   expect(sent?.required).not.toContain('aside')
   expect(sent?.properties.aside?.items?.type).toBe('integer')

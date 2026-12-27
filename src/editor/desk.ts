@@ -1,7 +1,11 @@
 import type { TextCaller } from '@ci-kit/roundtable'
-import { writeFile } from 'node:fs/promises'
+import type { journal } from './session.ts'
+import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { runRoundtable } from '@ci-kit/roundtable'
+import { inspectRoundtable, resumeRoundtable, runRoundtable } from '@ci-kit/roundtable'
+import { InvalidCheckpoint } from './checkpoint.ts'
+import { save } from './session.ts'
 
 export const banner = 'https://raw.githubusercontent.com/cikit-js/ci-kit/main/.github/assets/yorozuya-roundtable.png'
 
@@ -13,62 +17,85 @@ const briefs = {
 export type Stage = keyof typeof briefs
 export interface Line { name: string, content: string }
 
-export function createDeskCaller(call: TextCaller): TextCaller {
-  const turns = new Map<string, number>()
-  let opening: Promise<string> | undefined
-  return async (options) => {
-    const seat = options.system ?? ''
-    const turn = (turns.get(seat) ?? 0) + 1
-    turns.set(seat, turn)
-    const closing = turn >= 5
-    // ci-kit 同时启动三个席位。按 seats 文件名顺序让首席先开口，
-    // 另外两人的首轮提示此时已经生成，需补上银时刚说的那句。
-    const firstLine = turn === 1 && opening
-      ? await opening
-      : ''
-    const reply = call({
-      ...options,
-      terminalTool: closing
-        ? options.terminalTool
-        : undefined,
-      prompt: firstLine
-        ? `${options.prompt}\n\n## 刚才的开场白\n\n坂田银时：${firstLine}`
-        : options.prompt,
-      timeoutMs: 45000
-    })
-    opening ??= reply.then(result => result.value.trim(), () => '')
-    const result = await reply
-    // 每席四次接话和一次收尾。模型直接回台词时也保留这句，并结束该席。
-    if (closing && !result.structured) {
-      return {
-        ...result,
-        structured: { speech: result.value }
-      }
+export interface Meeting {
+  title: string
+  stage: Stage
+  lines: Line[]
+  status: string
+}
+
+class PendingTurn extends Error {}
+
+export async function openDesk(
+  out: string,
+  call: TextCaller,
+  step: Awaited<ReturnType<typeof journal>>['step'],
+  log: (message: string) => void,
+  warnings: string[],
+  enabled = true
+) {
+  const meetings: Meeting[] = []
+  const dir = join(out, 'roundtable')
+  await mkdir(dir, { recursive: true })
+
+  async function meeting(stage: Stage, input: unknown) {
+    if (!enabled)
+      return []
+    log(stage === 'material'
+      ? '万事屋正在翻素材'
+      : '万事屋正在读初稿')
+    try {
+      const result = await step(`meeting-${stage}`, () => discuss(stage, input, dir, call))
+      meetings.push(result)
+      await save(dir, 'sessions.json', meetings)
+      if (!result.lines.length)
+        warnings.push(`圆桌 ${stage} 未收到有效发言`)
+      log(`圆桌收到 ${result.lines.length} 条发言`)
+      return result.lines
     }
-    return result
+    catch (error) {
+      if (error instanceof InvalidCheckpoint)
+        throw error
+      warnings.push(error instanceof PendingTurn
+        ? error.message
+        : `圆桌 ${stage} 暂不可用，本次跳过`)
+      return []
+    }
   }
+
+  return { meetings, meeting }
+}
+
+async function conversation(stage: Stage, topic: string, input: unknown, outDir: string, callText: TextCaller) {
+  const options = {
+    configDir: 'content-hub/roundtable/desk',
+    topic,
+    brief: briefs[stage],
+    context: JSON.stringify(input),
+    ai: { timeoutMs: 45000, retries: 0 },
+    callText
+  }
+  const runDir = join(outDir, stage)
+  if (!existsSync(runDir))
+    return (await runRoundtable({ ...options, outDir, runId: stage })).summary
+  const restore = { ...options, runDir }
+  const check = await inspectRoundtable(restore)
+  if (check.status === 'completed')
+    return check.summary
+  if (check.status === 'blocked')
+    throw new PendingTurn(`圆桌 ${stage} 存在结果未知的请求，本次跳过，不重发`)
+  return (await resumeRoundtable(restore)).summary
 }
 
 export async function discuss(stage: Stage, input: unknown, out: string, call: TextCaller) {
   const title = stage === 'material'
     ? '素材吐槽'
     : '成稿吐槽'
-  const result = await runRoundtable({
-    configDir: 'content-hub/roundtable/desk',
-    outDir: join(out, stage),
-    topic: title,
-    brief: briefs[stage],
-    context: JSON.stringify(input),
-    callText: createDeskCaller(call)
-  })
-  const lines: Line[] = result.record.statements.flatMap((s) => {
-    const content = s.content.replace(/\s+/g, ' ').trim()
-    return s.status === 'completed' && content
-      ? [
-          { name: s.name, content }
-        ]
-      : []
-  })
+  const result = await conversation(stage, title, input, out, call)
+  const lines: Line[] = result.conversation.map(({ name, content }) => ({
+    name,
+    content: content.replace(/\s+/g, ' ').trim()
+  }))
   const transcript = lines.map(s => `**${s.name}** ${s.content}`).join('\n\n')
   const md = `# 万事屋 · ${title}\n\n![万事屋圆桌](${banner})\n\n${transcript || '本次未收到有效发言。'}\n`
   await writeFile(join(out, `${stage}.md`), md)
@@ -77,6 +104,6 @@ export async function discuss(stage: Stage, input: unknown, out: string, call: T
     title,
     lines,
     status: result.status,
-    calls: result.used
+    calls: result.metrics.requests
   }
 }

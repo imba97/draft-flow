@@ -88,6 +88,8 @@ function schema(stage: string) {
         lines: z.array(z.object({ name: text, content: text }))
       })
   }
+  if (/^catalog-(?:gap|round-[1-3])$/.test(stage))
+    return savedCatalog
   if (/^research(?:-gap|-round-[1-3])?$/.test(stage))
     return research
   if (/^outline(?:-retry|-focused)?$/.test(stage))

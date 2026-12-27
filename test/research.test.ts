@@ -115,8 +115,14 @@ it('逐字引用由程序截取，未选配图时不向模型要求 figure', asy
       summary: '指定文件',
       cover: ['查看', '结果'],
       evidence: [
-        { claim: '面板', index: 0 },
-        { claim: '指定', index: 1 }
+        {
+          claim: '面板',
+          quoteIds: ['S1-Q1']
+        },
+        {
+          claim: '指定',
+          quoteIds: ['S1-Q2']
+        }
       ]
     })
   }, { ...context, outline: plan }, body)

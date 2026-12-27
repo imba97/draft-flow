@@ -177,8 +177,14 @@ it('图位和字符图混在一起时重新写正文，模型为两个技术图�
         cover: story.cover,
         summary: story.summary,
         evidence: [
-          { claim: '读取', index: 0 },
-          { claim: '匹配', index: 1 }
+          {
+            claim: '读取',
+            quoteIds: ['S1-Q1']
+          },
+          {
+            claim: '匹配',
+            quoteIds: ['S1-Q2']
+          }
         ],
         figures: [
           flow,

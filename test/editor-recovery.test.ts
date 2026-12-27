@@ -18,8 +18,14 @@ it('中断后续跑复用大纲、正文与审核，补查和修订共用三轮�
     summary: '指定文件',
     cover: ['查看', '结果'],
     evidence: [
-      { claim: '面板', index: 0 },
-      { claim: '指定', index: 1 }
+      {
+        claim: '面板',
+        quoteIds: ['S1-Q1']
+      },
+      {
+        claim: '指定',
+        quoteIds: ['S1-Q2']
+      }
     ]
   }
   const article = {
@@ -27,9 +33,9 @@ it('中断后续跑复用大纲、正文与审核，补查和修订共用三轮�
     body,
     changes: [],
     figure: null,
-    evidence: metadata.evidence.map(e => ({
+    evidence: metadata.evidence.map((e, index) => ({
       claim: e.claim,
-      ...passages(sources)[e.index]!
+      ...passages(sources)[index]!
     }))
   }
   const issue = {

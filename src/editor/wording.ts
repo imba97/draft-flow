@@ -7,7 +7,7 @@ export function wordingIssues(article: Article, extra: Line[]) {
   const issues: string[] = []
   function check(field: string, value: string) {
     const text = value.replace(/[\s*`_~]/g, '')
-    const phrases = text.match(/卡在了?哪(?:儿|里)?|先别(?:急着)?猜|怎么做|接住|谁来接|哪一个|那一句|补(?:了|上了?)?硬边界|补齐能力|收紧边界|打通链路|最让人意外的|你是否也遇到过|看到这里你可能会问|这篇文章将带你/g)
+    const phrases = text.match(/卡在了?哪(?:儿|里)?|先别(?:急着)?猜|怎么做|接住|谁来接|哪一个|那一句|补(?:了|上了?)?硬边界|补齐能力|收紧边界|打通链路|最让人意外的|你是否也遇到过|看到这里你可能会问|这篇文章将带你|原文里把它叫作|这里有个刻意保留的边界/g)
     if (phrases) {
       const hits = Array.from(new Set(phrases)).join('”“')
       issues.push(`${field}去掉套话“${hits}”，改写成具体对象和操作，或删掉这句话`)

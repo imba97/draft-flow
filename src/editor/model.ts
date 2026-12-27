@@ -3,10 +3,8 @@ import type { TextCaller } from '@ci-kit/roundtable'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { parseEnv } from 'node:util'
-import { isAiError, text, textProviders } from '@ci-kit/ai'
+import { AiError, isAiError, resolveTextProvider, text } from '@ci-kit/ai'
 import { z } from 'zod'
-
-class InvalidResponse extends Error {}
 
 export function createModel(): TextCaller {
   const file = existsSync('.env.ai')
@@ -20,37 +18,39 @@ export function createModel(): TextCaller {
   if (!env.AI_API_KEY || !env.AI_TEXT_MODEL || !env.AI_TEXT_PROVIDER)
     throw new Error('请在 .env.ai 中配置文本服务商、模型和凭据')
 
-  // ci-kit 0.6.1 还没有国内站标识。只注册这个固定地址，不改其他服务商。
-  textProviders['minimax-cn'] ??= {
-    ...textProviders.minimax!,
-    id: 'minimax-cn',
-    label: 'MiniMax 中国站',
-    baseUrl: 'https://api.minimax.cn/v1'
+  try {
+    resolveTextProvider(env)
   }
-  if (!Object.hasOwn(textProviders, env.AI_TEXT_PROVIDER))
+  catch {
     throw new Error('不支持的文本服务商')
+  }
 
   return async (options) => {
     try {
       const reply = await text({
         timeoutMs: 180000,
+        retries: 0,
         ...options,
-        env,
-        retries: 1
+        env
       })
       if (options.schema)
         return reply
       const value = reply.value.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
-      if (value.includes('<think>'))
-        throw new InvalidResponse('模型返回的数据无效或不完整')
+      if (value.includes('<think>')) {
+        throw Object.assign(new AiError({ kind: 'output', message: '模型返回的数据无效或不完整' }), {
+          metrics: reply.metrics,
+          usage: reply.usage
+        })
+      }
       return { ...reply, value }
     }
     catch (error) {
-      if (error instanceof InvalidResponse || (isAiError(error) && error.kind === 'output'))
-        throw new InvalidResponse('模型返回的数据无效或不完整')
-      throw new Error(`文本模型调用失败（${isAiError(error)
-        ? error.kind
-        : 'response'}）`)
+      if (!isAiError(error))
+        throw new Error('文本模型调用失败（response）')
+      const safe = new AiError({ kind: error.kind, message: `文本模型调用失败（${error.kind}）` })
+      safe.metrics = error.metrics
+      safe.usage = error.usage
+      throw safe
     }
   }
 }
@@ -80,7 +80,7 @@ export async function ask<T extends z.ZodObject>(call: TextCaller, system: strin
         : '未收到有效的结构化工具调用'
     }
     catch (error) {
-      if (!(error instanceof InvalidResponse))
+      if (!isAiError(error) || error.kind !== 'output')
         throw error
       problem = error.message
       prompt = JSON.stringify({

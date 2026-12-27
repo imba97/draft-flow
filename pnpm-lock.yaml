@@ -186,11 +186,17 @@ importers:
   .:
     dependencies:
       '@ci-kit/ai':
-        specifier: 0.6.1
-        version: 0.6.1
+        specifier: 0.7.0
+        version: 0.7.0
+      '@ci-kit/pipeline':
+        specifier: 0.7.0
+        version: 0.7.0
+      '@ci-kit/review':
+        specifier: 0.7.0
+        version: 0.7.0(@ci-kit/ai@0.7.0)(@ci-kit/pipeline@0.7.0)(zod@4.6.7)
       '@ci-kit/roundtable':
-        specifier: 0.6.1
-        version: 0.6.1
+        specifier: 0.7.0
+        version: 0.7.0
       '@initx-plugin/env':
         specifier: ^0.4.4
         version: 0.4.4(@initx-plugin/core@0.4.5(@types/node@26.6.12))(@initx-plugin/utils@0.4.5(@types/node@26.6.12))
@@ -254,6 +260,28 @@ importers:
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
 packages:
+
+  '@ai-sdk/gateway@4.0.171':
+    resolution: {integrity: sha512-3GF5P/pwz1LCgCPDcJwVGD21AhjPHlgdLQHk5AJe1eQf287vNq4mPB/3S9rYQJXBfQoPFyuzgUXteENLmTWhDg==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/openai-compatible@3.0.107':
+    resolution: {integrity: sha512-3skUDVxYiT/AGG2BzvD+tqWwF1gn0iSwb8zgVZLkrIr6lx9x5VdGsTJw3EWqtbXqlv4lH4KWiqhn9Y2QK+u5MQ==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/provider-utils@5.0.94':
+    resolution: {integrity: sha512-ssahqh7KLM2iph6modE1FEYnkL2gV9L4vk9Gp9CEU3RwQCxWpvVjM5EnPRkcTNMwT4I2xjQvVnEF0UJpRMRXIQ==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/provider@4.0.42':
+    resolution: {integrity: sha512-hfYfaDo18341zYMhsVHZdM6B0RpLxts4Cc45855/PI+LGRVIbebPvpqpsbGtHpMOsL3hMHw8EKDG+wXPinl0vw==}
+    engines: {node: '>=22'}
 
   '@antfu/eslint-config@10.0.0':
     resolution: {integrity: sha512-SwFOW3AHjzUAhWn56bycanHEeSV2LLkVvMLY14hoFNi5zYqfwf92mWj0wX/8p24iR8IwvRmsNwxMTXQZMcOsHQ==}
@@ -351,15 +379,37 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@ci-kit/ai@0.6.1':
-    resolution: {integrity: sha512-umFB6dja3OLxZl7RLadW6ip7YWshbC6qaItQB2xt00zAj+WH4COP2R1tkxG6/ru/WBz7PYkT5KTpEWCAW8IMRg==}
+  '@ci-kit/ai@0.7.0':
+    resolution: {integrity: sha512-yMpJedKlWgCTgzzsbV1FbkSttpQ0B5E41Iz0BOs4GYShI1WapZVm/kqQ8hqq8faWih6DzZfSgEuernqb7OI0VQ==}
+    engines: {node: '>=22.0.0'}
     hasBin: true
 
-  '@ci-kit/http@0.6.1':
-    resolution: {integrity: sha512-+aredlE2grpUo9gZsjn6ChMwmIi0xqwG5SAlI4IQSg79SBnm1uI/EMnLsCH0LpSmlIBeT/VXc4NODbFrUmr7gg==}
+  '@ci-kit/http@0.7.0':
+    resolution: {integrity: sha512-gIXM1FC/6eg6h8Z7e3rP1DknpZLjSk7R++4hwellKzRJFQuizMNQl6KpPaE62Fc8rSQpiEkHx242gzOu9ldnZg==}
+    engines: {node: '>=22.0.0'}
 
-  '@ci-kit/roundtable@0.6.1':
-    resolution: {integrity: sha512-x13pJkAUyyBzrmqNsCMTEw1j4igdBMEIjjElEBSEyRrlE0ANR4BYcak5jTWPQ0m4SMTSTrVV57jM4yOEQ0ux1g==}
+  '@ci-kit/pipeline@0.7.0':
+    resolution: {integrity: sha512-fdDqV7sVwm7FIqhqQdsBEhEkOngWfFoNsW39JCWKF4kEhyl7OT3pjwuwRkxPMRtjrDSR4ZNRuXazjSGXS23R0w==}
+    engines: {node: '>=22.0.0'}
+
+  '@ci-kit/review@0.7.0':
+    resolution: {integrity: sha512-tYEnAah9E+PZsv+BFsb9n1MH4BrPc89zqzGCz39kuTgXy0A+yKO9Qgo7UYop3syZPdU7M/PkCm/lWHEFq8dGYA==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@ci-kit/ai': ^0.7.0
+      '@ci-kit/pipeline': ^0.7.0
+      zod: ^4.6.7
+    peerDependenciesMeta:
+      '@ci-kit/ai':
+        optional: true
+      '@ci-kit/pipeline':
+        optional: true
+      zod:
+        optional: true
+
+  '@ci-kit/roundtable@0.7.0':
+    resolution: {integrity: sha512-kG4sv/xzQkqadCWTm/hCUcfJukDEYdRgBPNABarEUoVXUh/o37lOh8USR/LxhkOMfMu8CSDmKHw2TjX4eI8lQQ==}
+    engines: {node: '>=22.0.0'}
     hasBin: true
 
   '@clack/core@1.6.0':
@@ -1333,6 +1383,9 @@ packages:
     resolution: {integrity: sha512-TeheYy0ILzBEI/CO55CP6zJCSdSWeRtGnHy8U8dWSUH4I68iqTsy7HkMktR4xakThc9jotkPQUXT4ITdbV7cHA==}
     engines: {node: '>=18'}
 
+  '@standard-schema/spec@1.1.0':
+    resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
   '@stylistic/eslint-plugin@5.10.0':
     resolution: {integrity: sha512-nPK52ZHvot8Ju/0A4ucSX1dcPV2/1clx0kLcH5wDmrE4naKso7TUC/voUyU1O9OTKTrR6MYip6LP0ogEMQ9jPQ==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
@@ -1447,6 +1500,10 @@ packages:
     resolution: {integrity: sha512-6UpwGN+GRJHab+ultfBzfKzUMZL4yaRAWvcpZt/l8ZavFItPL25s+c+NmhkodlvngWmvVcrWMG6/g+aRClQmjg==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
+  '@vercel/oidc@3.2.0':
+    resolution: {integrity: sha512-UycprH3T6n3jH0k44NHMa7pnFHGu/N05MjojYr+Mc6I7obkoLIJujSWwin1pCvdy/eOxrI/l3uDLQsmcrOb4ug==}
+    engines: {node: '>= 20'}
+
   '@vitest/eslint-plugin@1.6.28':
     resolution: {integrity: sha512-2QorUqhTIR7gaDkANEBTjuG2SE5MJgFaWElINyq9bIaOEJXycZUliu5xYSzG6QRLunWopYshgcRs2vW2CTRqGA==}
     engines: {node: '>=22'}
@@ -1492,6 +1549,9 @@ packages:
   '@vue/shared@3.5.48':
     resolution: {integrity: sha512-ikUHOOKXU+tw2kbPWqEh++rIOXac/ruO7RCEn+iQV0QrtwZUTdBrfmx+i54QyNXLMx5FKxtXcX8jJolwA1WVgw==}
 
+  '@workflow/serde@4.1.0':
+    resolution: {integrity: sha512-pav4F2BoirECWR7Nf1TKt+2eETcBj7jj4cBefQ8VXQCA6NPkaKeLfj/zMgi+3zYV5ZIBT4GuUiphsj0/b9hPQQ==}
+
   acorn-jsx@5.3.2:
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
     peerDependencies:
@@ -1501,6 +1561,12 @@ packages:
     resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
     engines: {node: '>=0.4.0'}
     hasBin: true
+
+  ai@7.1.9:
+    resolution: {integrity: sha512-7ZsRV2Xpc8Z+rKYYRDC9vDfzZ3yD+rs8ZRmx69IoImtB+3Mr8gC0KiRP0y7FNdhLhMoJlpHIua1LH44HTTCeYQ==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
 
   ajv@6.15.0:
     resolution: {integrity: sha512-fgFx7Hfoq60ytK2c7DhnF8jIvzYgOMxfugjLOSMHjLIPgenqa7S7oaagATUq99mV6IYvN2tRmC0wnTYX6iPbMw==}
@@ -1919,6 +1985,10 @@ packages:
     resolution: {integrity: sha512-kVscqXk4OCp68SZ0dkgEKVi6/8ij300KBWTJq32P/dYeWTSwK41WyTxalN1eRmA5Z9UU/LX9D7FWSmV9SAYx6g==}
     engines: {node: '>=0.10.0'}
 
+  eventsource-parser@3.1.1:
+    resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
+    engines: {node: '>=18.0.0'}
+
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
@@ -2106,6 +2176,9 @@ packages:
 
   json-schema-traverse@0.4.1:
     resolution: {integrity: sha512-xbbCH5dCYU5T8LcEhhuh7HJ88HXuW3qsI3Y0zOZFKfZEHcpWiHU/Jxzk629Brsab/mMiHQti9wMP+845RPe3Vg==}
+
+  json-schema@0.4.0:
+    resolution: {integrity: sha512-es94M3nTIfsEPisRafak+HDLfHXnKBhV3vU5eqPcS3flIWqcxJWgXHXiey3YrpaNsanY5ei1VoYEbOzijuq9BA==}
 
   json-stable-stringify-without-jsonify@1.0.1:
     resolution: {integrity: sha512-Bdboy+l7tA3OGW6FjyFHWkP5LuByj1Tk33Ljyq0axyzdk9//JSi2u3fP1QSmd1KNwq6VOKYGlAu87CisVir6Pw==}
@@ -2866,6 +2939,31 @@ packages:
 
 snapshots:
 
+  '@ai-sdk/gateway@4.0.171(zod@4.6.7)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.42
+      '@ai-sdk/provider-utils': 5.0.94(zod@4.6.7)
+      '@vercel/oidc': 3.2.0
+      zod: 4.6.7
+
+  '@ai-sdk/openai-compatible@3.0.107(zod@4.6.7)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.42
+      '@ai-sdk/provider-utils': 5.0.94(zod@4.6.7)
+      zod: 4.6.7
+
+  '@ai-sdk/provider-utils@5.0.94(zod@4.6.7)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.42
+      '@standard-schema/spec': 1.1.0
+      '@workflow/serde': 4.1.0
+      eventsource-parser: 3.1.1
+      zod: 4.6.7
+
+  '@ai-sdk/provider@4.0.42':
+    dependencies:
+      json-schema: 0.4.0
+
   '@antfu/eslint-config@10.0.0(@typescript-eslint/typescript-estree@8.76.0(typescript@6.0.3))(@typescript-eslint/utils@8.76.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(@vue/compiler-sfc@3.5.48)(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))':
     dependencies:
       '@antfu/install-pkg': 2.1.0
@@ -2948,17 +3046,28 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@ci-kit/ai@0.6.1':
+  '@ci-kit/ai@0.7.0':
     dependencies:
-      '@ci-kit/http': 0.6.1
+      '@ai-sdk/openai-compatible': 3.0.107(zod@4.6.7)
+      '@ci-kit/http': 0.7.0
+      ai: 7.1.9(zod@4.6.7)
       cac: 7.1.1
+      zod: 4.6.7
 
-  '@ci-kit/http@0.6.1': {}
+  '@ci-kit/http@0.7.0': {}
 
-  '@ci-kit/roundtable@0.6.1':
+  '@ci-kit/pipeline@0.7.0': {}
+
+  '@ci-kit/review@0.7.0(@ci-kit/ai@0.7.0)(@ci-kit/pipeline@0.7.0)(zod@4.6.7)':
+    optionalDependencies:
+      '@ci-kit/ai': 0.7.0
+      '@ci-kit/pipeline': 0.7.0
+      zod: 4.6.7
+
+  '@ci-kit/roundtable@0.7.0':
     dependencies:
-      '@ci-kit/ai': 0.6.1
-      '@ci-kit/http': 0.6.1
+      '@ci-kit/ai': 0.7.0
+      '@ci-kit/http': 0.7.0
       cac: 7.1.1
 
   '@clack/core@1.6.0':
@@ -3655,6 +3764,8 @@ snapshots:
 
   '@sindresorhus/base62@1.0.0': {}
 
+  '@standard-schema/spec@1.1.0': {}
+
   '@stylistic/eslint-plugin@5.10.0(eslint@10.17.0(jiti@2.7.0))':
     dependencies:
       '@eslint-community/eslint-utils': 4.10.1(eslint@10.17.0(jiti@2.7.0))
@@ -3806,6 +3917,8 @@ snapshots:
       '@typescript-eslint/types': 8.76.0
       eslint-visitor-keys: 5.0.1
 
+  '@vercel/oidc@3.2.0': {}
+
   '@vitest/eslint-plugin@1.6.28(@typescript-eslint/eslint-plugin@8.76.0(@typescript-eslint/parser@8.76.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))':
     dependencies:
       '@typescript-eslint/scope-manager': 8.76.0
@@ -3863,11 +3976,20 @@ snapshots:
 
   '@vue/shared@3.5.48': {}
 
+  '@workflow/serde@4.1.0': {}
+
   acorn-jsx@5.3.2(acorn@8.19.2):
     dependencies:
       acorn: 8.19.2
 
   acorn@8.19.2: {}
+
+  ai@7.1.9(zod@4.6.7):
+    dependencies:
+      '@ai-sdk/gateway': 4.0.171(zod@4.6.7)
+      '@ai-sdk/provider': 4.0.42
+      '@ai-sdk/provider-utils': 5.0.94(zod@4.6.7)
+      zod: 4.6.7
 
   ajv@6.15.0:
     dependencies:
@@ -4362,6 +4484,8 @@ snapshots:
 
   esutils@2.0.3: {}
 
+  eventsource-parser@3.1.1: {}
+
   expect-type@1.4.0: {}
 
   exsolve@1.3.1: {}
@@ -4527,6 +4651,8 @@ snapshots:
   jsesc@3.1.0: {}
 
   json-schema-traverse@0.4.1: {}
+
+  json-schema@0.4.0: {}
 
   json-stable-stringify-without-jsonify@1.0.1: {}
 

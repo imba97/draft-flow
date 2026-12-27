@@ -67,10 +67,6 @@ export async function write() {
       throw error
     insufficient = true
   }
-  if (edition && !edition.reviews.at(-1)?.hash) {
-    report('复用检查点，重试未完成的阶段')
-    edition = await compose(input, config)
-  }
   if (!edition && !insufficient)
     return done('save')
   const verdict = edition?.reviews.at(-1)

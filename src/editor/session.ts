@@ -1,8 +1,13 @@
+import type { StageContext } from '@ci-kit/pipeline'
+import type { Meter } from '@ci-kit/review'
 import type { TextCaller } from '@ci-kit/roundtable'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { ConfirmedFailure } from '@ci-kit/pipeline'
 import { checkpoint, InvalidCheckpoint, loadCheckpoint } from './checkpoint.ts'
+import { interruption } from './pipeline.ts'
+import { track } from './usage.ts'
 
 export async function save(out: string, file: string, value: unknown) {
   const path = join(out, file)
@@ -26,13 +31,14 @@ interface Metrics extends Usage {
 }
 
 export function meter(model: TextCaller, metrics: Usage): TextCaller {
+  const measured = track(model, ({ requests, input, output }) => {
+    metrics.calls += requests ?? 0
+    metrics.inputTokens += input ?? 0
+    metrics.outputTokens += output ?? 0
+  })
   return async (options) => {
-    metrics.calls++
     try {
-      const result = await model(options)
-      metrics.inputTokens += result.usage?.input ?? 0
-      metrics.outputTokens += result.usage?.output ?? 0
-      return result
+      return await measured(options)
     }
     catch (error) {
       metrics.failedCalls++
@@ -41,7 +47,7 @@ export function meter(model: TextCaller, metrics: Usage): TextCaller {
   }
 }
 
-export async function journal(out: string, model: TextCaller, log: (message: string) => void, warnings: string[]) {
+export async function journal(out: string, model: TextCaller, log: (message: string) => void, warnings: string[], stage?: StageContext) {
   const dir = join(out, 'checkpoints')
   await mkdir(dir, { recursive: true })
   const metrics: Metrics = existsSync(join(out, 'metrics.json'))
@@ -54,7 +60,65 @@ export async function journal(out: string, model: TextCaller, log: (message: str
         elapsedMs: 0,
         stages: []
       }
-  const call = meter(model, metrics)
+  // 创作步骤依次执行。并发的审核批次和圆桌发言各自管理请求状态。
+  let active: Meter | undefined
+  const measured = meter(model, metrics)
+  const call: TextCaller = options => active
+    ? track(measured, active)(options)
+    : measured(options)
+
+  async function execute<T>(name: string, path: string, work: () => Promise<T>) {
+    if (!stage || name.startsWith('review-'))
+      return work()
+    if (name.startsWith('meeting-')) {
+      active = stage.usage
+      try {
+        return await work()
+      }
+      finally {
+        active = undefined
+      }
+    }
+    const readOnly = ['candidates', 'sources', 'catalog'].includes(name) || name.startsWith('catalog-')
+    let output: { value: T } | undefined
+    let failure: unknown
+    try {
+      await stage.step(name, {
+        effect: readOnly ? 'read' : 'paid',
+        input: name,
+        validate: () => existsSync(path)
+      }, async (ctx) => {
+        let started = false
+        active = use => ctx.usage(use)
+        active.started = async () => {
+          started = true
+        }
+        try {
+          output = { value: await work() }
+          return null
+        }
+        catch (error) {
+          failure = error
+          if (!readOnly && !started)
+            throw new ConfirmedFailure()
+          throw error
+        }
+        finally {
+          active = undefined
+        }
+      })
+    }
+    catch (error) {
+      const blocked = interruption(error)
+      throw blocked === error
+        ? failure ?? error
+        : blocked
+    }
+    if (!output)
+      throw new InvalidCheckpoint(name)
+    return output.value
+  }
+
   async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
     const file = `${name}.json`
     if (existsSync(join(dir, file))) {
@@ -76,10 +140,16 @@ export async function journal(out: string, model: TextCaller, log: (message: str
     const { calls, inputTokens, outputTokens, failedCalls } = metrics
     let ok = false
     try {
-      const result = await run()
-      await save(dir, file, checkpoint(name, result))
+      const result = await execute(name, join(dir, file), async () => {
+        const value = await run()
+        await save(dir, file, checkpoint(name, value))
+        return value
+      })
       ok = true
       return result
+    }
+    catch (error) {
+      throw interruption(error)
     }
     finally {
       const duration = Date.now() - start
@@ -101,5 +171,8 @@ export async function journal(out: string, model: TextCaller, log: (message: str
         log(`阶段中断 · ${name}，可使用 --resume 从此处继续`)
     }
   }
-  return { step, call, metrics }
+  function hasStep(name: string) {
+    return existsSync(join(dir, `${name}.json`))
+  }
+  return { step, call, metrics, hasStep }
 }

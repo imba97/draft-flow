@@ -1,5 +1,5 @@
 import type { TextCaller } from '@ci-kit/roundtable'
-import type { Article, EvidenceSource } from './article.ts'
+import type { Article } from './article.ts'
 import type { Line } from './desk.ts'
 import type { Context, Outline } from './plan.ts'
 import type { Review } from './review.ts'
@@ -8,6 +8,9 @@ import { articleSchema, figureSchema, layoutIssue, rules, validBranch } from './
 import { preferences } from './guidance.ts'
 import { ask } from './model.ts'
 import { measure, shortfall } from './plan.ts'
+import { quoteBook } from './quotes.ts'
+
+export { passages } from './quotes.ts'
 
 export interface Assignment extends Context {
   outline: Outline
@@ -15,15 +18,6 @@ export interface Assignment extends Context {
   comments?: Line[]
   review?: Review
   confirmed?: Review['resolved']
-}
-
-// 引文交给程序从来源切片，模型只选择编号，避免跨行转义和翻译破坏原文。
-export function passages<T extends Pick<EvidenceSource, 'id' | 'body'>>(sources: T[]) {
-  return sources.flatMap(({ id: source, body }) =>
-    body.split(/\r?\n/).flatMap((line) => {
-      const fragments = line.match(/.{1,108}(?:[。！？；\s]|\. |$)|.{1,108}/gu) ?? []
-      return fragments.map(text => text.trim()).filter(q => q.length >= 6 && q.length <= 120).map(quote => ({ source, quote }))
-    }))
 }
 
 export async function writeBody(call: TextCaller, task: Assignment) {
@@ -80,14 +74,11 @@ const details = articleSchema.pick({
 })
 
 export async function describe(call: TextCaller, task: Assignment, body: string) {
-  const quotes = passages(task.sources)
-  if (quotes.length < 2)
+  const { quotes, choice } = quoteBook(task.sources)
+  if (Object.keys(quotes).length < 2)
     throw new Error('可供核对的原文片段不足')
   const base = details.extend({
-    evidence: z.array(z.strictObject({
-      claim: articleSchema.shape.evidence.element.shape.claim,
-      index: z.number().int().min(0).max(quotes.length - 1).describe('选择支持论断的逐字原文片段编号')
-    })).min(2).max(12)
+    evidence: z.array(choice).min(2).max(12)
   })
   const count = body.split('[[figure]]').length - 1
   const schema = count
@@ -97,7 +88,7 @@ export async function describe(call: TextCaller, task: Assignment, body: string)
         .refine(({ figures }) => figures.every(f => f.kind !== 'branch' || validBranch(f)), '分支图至少四项，必须指定 inputs，其余节点为一个处理节点和一至三个输出')
     : base
   const { sources, instruction, comments, previous, review } = task
-  const meta = await ask(call, `${rules('write')}\n${preferences('metadata')}\n正文已经定稿，仅编排标题、摘要、封面、证据和配图。关键论断、限制和图中关系由编号引文直接支持，claim 不超出选中片段。只为 [[figure]] 依次给出 ${count} 张不同的技术图，原图 [[photo:P编号]] 无需处理。图解释对应段落，不能把并列数据画成先后关系。修订时对照反馈记录 changes。没有彩蛋省略 aside。`, {
+  const meta = await ask(call, `${rules('write')}\n${preferences('metadata')}\n正文已经定稿，仅编排标题、摘要、封面、证据和配图。关键论断、限制和图中关系由编号引文直接支持，每条 claim 只陈述一个事实。句子跨片段时按顺序选择连续 ID，不要截掉主语、宾语或限制条件。只为 [[figure]] 依次给出 ${count} 张不同的技术图，原图 [[photo:P编号]] 无需处理。图解释对应段落，不能把并列数据画成先后关系。修订时对照反馈记录 changes。没有彩蛋省略 aside。`, {
     instruction,
     confirmed: task.confirmed,
     comments,
@@ -110,7 +101,7 @@ export async function describe(call: TextCaller, task: Assignment, body: string)
     },
     sources: sources.map(({ id, title, publishedOn }) => ({ id, title, publishedOn })),
     body,
-    quotes: quotes.map(({ source, quote }, i) => `${i} ${source} ${quote}`)
+    quotes
   }, schema)
   const { figures, ...fields } = {
     ...meta,
@@ -124,7 +115,6 @@ export async function describe(call: TextCaller, task: Assignment, body: string)
     figure: figures[0] ?? null,
     moreFigures: figures.length > 1
       ? figures.slice(1)
-      : undefined,
-    evidence: meta.evidence.map(({ index, claim }) => ({ claim, ...quotes[index]! }))
+      : undefined
   })
 }

@@ -1,4 +1,11 @@
 minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude:
+  - '@ci-kit/ai@0.7.0'
+  - '@ci-kit/http@0.7.0'
+  - '@ci-kit/pipeline@0.7.0'
+  - '@ci-kit/review@0.7.0'
+  - '@ci-kit/roundtable@0.7.0'
+
 trustPolicy: no-downgrade
 shellEmulator: true
 

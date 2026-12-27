@@ -1,3 +1,4 @@
+import type { Execution } from '@ci-kit/review'
 import type { TextCaller } from '@ci-kit/roundtable'
 import type { Source } from '../collect/sources.ts'
 import type { Line } from './desk.ts'
@@ -15,6 +16,7 @@ import { figures, marker } from '../render/media.ts'
 import { programTarget } from './blocks.ts'
 import { preferences, standards } from './guidance.ts'
 import { measure, shortfall } from './plan.ts'
+import { evidenceSchema } from './quotes.ts'
 import { assess, phases } from './review.ts'
 import { prepareScope } from './scope.ts'
 import { wordingIssues } from './wording.ts'
@@ -51,11 +53,7 @@ export const articleSchema = z.strictObject({
   body: z.string().trim().min(100).max(6000).describe('Markdown 正文。配图时用空行隔开单独一行的 [[figure]]'),
   figure: figureSchema.nullable().describe('正文配图方案，无需配图时为 null'),
   moreFigures: z.array(figureSchema).min(1).max(2).optional(),
-  evidence: z.array(z.strictObject({
-    claim: short(180).describe('文中的具体论断'),
-    source: sourceId.describe('来源编号，如 S1'),
-    quote: short(120).min(6).describe('逐字复制对应来源中连续的 6 到 120 个字符，建议选取 15 到 60 字符的短语。英文也按字符计数，不翻译、不拼接、不加省略号')
-  })).min(2).max(12).describe('覆盖关键论断、命令和图中关系的证据'),
+  evidence: z.array(evidenceSchema).min(2).max(12).describe('覆盖关键论断、命令和图中关系的证据'),
   aside: z.array(z.number().int().nonnegative()).min(2).max(3).optional().describe('可选彩蛋，使用本次 comments 中从零开始的连续发言序号，没有彩蛋就省略'),
   changes: z.array(short(240)).default([]).describe('修订时记录具体改动，初稿留空')
 })
@@ -209,7 +207,7 @@ export function reviewedHash(article: Article, sources: EvidenceSource[], extra:
   return createHash('sha256').update(data).digest('hex')
 }
 
-export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article, instruction?: string, outline?: Outline, comments?: Line[], confirmed?: Review['resolved']) {
+export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article, instruction?: string, outline?: Outline, comments?: Line[], confirmed?: Review['resolved'], execution?: Execution) {
   const round = (previous?.round ?? 0) + 1
   const scope = prepareScope(article, sources, extra, previous, previousArticle)
   const check = (reason: string, severity: '阻断' | '修订', index: number) => ({
@@ -253,7 +251,7 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
           note: previous.note,
           coreGap: previous.coreGap
         }
-      })
+      }, execution)
     : {
         coverage: {},
         issues: [],

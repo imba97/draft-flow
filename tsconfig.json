@@ -12,6 +12,7 @@
     "noEmit": true,
     "forceConsistentCasingInFileNames": true,
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
   "include": ["*.config.ts", "src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
