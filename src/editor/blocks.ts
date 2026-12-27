@@ -236,7 +236,11 @@ export function patchBody(body: string, blocks: Part[], patch: Record<string, un
     const value = String(patch[b.id])
     if (JSON.stringify(value.match(marker)) !== JSON.stringify(String(b.value).match(marker)))
       throw new Error('局部修改不可增删或替换图位')
-    lines.splice(b.start, b.end - b.start, ...value.split('\n'))
+    // MarkdownIt 会把列表与下一段之间的空行算进列表范围。替换列表时保留这些分隔行。
+    let end = b.end
+    while (end > b.start && !lines[end - 1]!.trim())
+      end--
+    lines.splice(b.start, end - b.start, ...value.split('\n'))
   }
   return lines.join('\n').trim()
 }

@@ -19,7 +19,7 @@ import { measure, shortfall } from './plan.ts'
 import { evidenceSchema } from './quotes.ts'
 import { assess, phases } from './review.ts'
 import { prepareScope } from './scope.ts'
-import { wordingIssues } from './wording.ts'
+import { wordingChecks, wordingIssues } from './wording.ts'
 
 const short = (size: number) => z.string().trim().min(1).max(size)
 const sourceId = z.string().regex(/^S\d+$/)
@@ -210,10 +210,10 @@ export function reviewedHash(article: Article, sources: EvidenceSource[], extra:
 export async function review(call: TextCaller, article: Article, sources: EvidenceSource[], extra: Line[], previous?: Review, previousArticle?: Article, instruction?: string, outline?: Outline, comments?: Line[], confirmed?: Review['resolved'], execution?: Execution) {
   const round = (previous?.round ?? 0) + 1
   const scope = prepareScope(article, sources, extra, previous, previousArticle)
-  const check = (reason: string, severity: '阻断' | '修订', index: number) => ({
-    id: previous?.issues.find(i => i.id.startsWith('校验-') && i.reason === reason)?.id ?? `校验-${round}-${severity}-${index + 1}`,
+  const check = (reason: string, severity: '阻断' | '修订', index: number, target = programTarget(reason, scope.current)) => ({
+    id: previous?.issues.find(i => i.id.startsWith('校验-') && i.target === target && i.reason === reason)?.id ?? `校验-${round}-${severity}-${index + 1}`,
     severity,
-    target: programTarget(reason, scope.current),
+    target,
     reason,
     fix: '按照校验提示修正'
   })
@@ -222,7 +222,7 @@ export async function review(call: TextCaller, article: Article, sources: Eviden
   const blockers = blockingIssues(main, sources, extra)
   const checks = [
     ...Array.from(new Set(blockers)).map((reason, i) => check(reason, '阻断', i)),
-    ...Array.from(new Set(wordingIssues(main, extra))).map((reason, i) => check(reason, '修订', i))
+    ...wordingChecks(main, extra, scope.current).map(({ reason, target }, i) => check(reason, '修订', i, target))
   ]
   const shortage = outline && shortfall(main.body, outline)
   if (shortage) {

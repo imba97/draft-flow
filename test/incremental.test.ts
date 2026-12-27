@@ -126,6 +126,25 @@ it('插入和删除不会给后文重新编号，整块修订代码、表格和�
   expect(edited.endsWith('末段')).toBe(true)
 })
 
+it('修订列表保留它和后文之间的空行，下一段仍有独立的审核编号', () => {
+  for (const prefix of ['- ', '1. ']) {
+    const body = `${prefix}匹配项\n${prefix}缺失项\n\n核对结果\n\n[[figure]]`
+    const draft = { ...article, body }
+    const { current, record } = reviewScope(draft, sources, [])
+    const revised = patchBody(body, current, {
+      paragraph0: `${prefix}命中项\n${prefix}缺失项`,
+      paragraph1: '发送前自行核对'
+    })
+    expect(revised).toContain('缺失项\n\n发送前自行核对\n\n[[figure]]')
+    const updated = parts({ ...draft, body: revised }, record)
+    expect(updated.find(b => b.id === 'paragraph1')).toMatchObject({
+      kind: 'paragraph',
+      value: '发送前自行核对'
+    })
+    expect(updated.find(b => b.id === 'paragraph2')?.value).toBe('[[figure]]')
+  }
+})
+
 it('长文同一轮分批，每个块只有一个审核方，同一问题在多个位置都能修订', async () => {
   const draft = {
     ...article,

@@ -133,6 +133,46 @@ it('编排与局部修订使用同一组编号，校验失败只修复指定依�
   expect(blockingIssues(result, input)).toEqual([])
 })
 
+it('一条引文跳号时仅重选这条，其余编号和图文顺序不变', async () => {
+  const incorrect = {
+    claim,
+    quoteIds: ['S2-Q2', 'S2-Q4']
+  }
+  const first = {
+    claim: '本地启动',
+    quoteIds: ['S1-Q1']
+  }
+  const last = {
+    claim: '项目没有自有后端',
+    quoteIds: ['S2-Q5']
+  }
+  let calls = 0
+  const draft = await describe(async ({ schema, prompt }) => {
+    if (++calls === 1) {
+      return reply({
+        title: article.title,
+        summary: article.summary,
+        cover: article.cover,
+        evidence: [first, incorrect, last]
+      })
+    }
+    expect(Object.keys(schema!.properties)).toEqual(['evidence'])
+    expect(schema!.properties.evidence).toMatchObject({ minItems: 1, maxItems: 1 })
+    expect(JSON.parse(prompt).invalidEvidence).toEqual([incorrect])
+    return reply({
+      evidence: [
+        {
+          claim,
+          quoteIds: ['S2-Q2', 'S2-Q3']
+        }
+      ]
+    })
+  }, { sources: input, angle: '本地处理', outline: plan }, article.body.replace('[[figure]]', ''))
+  expect(calls).toBe(2)
+  expect(draft.evidence.map(e => e.claim)).toEqual([first.claim, claim, last.claim])
+  expect(draft.evidence[1]!.quote).toBe(sentence)
+})
+
 it('初稿和审核共用第一人称及例子约束，拦截代写口吻', () => {
   for (const stage of ['write', 'review'] as const) {
     expect(rules(stage)).toContain('沿用第一人称')

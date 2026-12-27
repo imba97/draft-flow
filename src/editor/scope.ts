@@ -7,6 +7,7 @@ import type { Review } from './review.ts'
 import { z } from 'zod'
 import { auditBatches, batchSize } from './audit.ts'
 import { parts, reviewScope } from './blocks.ts'
+import { editorialSources } from './context.ts'
 import { ask } from './model.ts'
 import { reviewSchema } from './review.ts'
 import { track } from './usage.ts'
@@ -43,7 +44,8 @@ export function prepareScope(article: Article, sources: EvidenceSource[], extra:
   }
 
   const keys = new Set(current.map(b => b.id).concat(sources.map(s => s.id)))
-  const refs = z.array(z.string().refine(id => keys.has(id), '仅使用有效的块编号或来源编号'))
+  // 每个块都有一份依赖数组，重复展开全部块编号会使长稿的工具参数按平方增长。
+  const refs = z.array(z.string().refine(id => keys.has(id), '只能引用本稿存在的内容块或来源编号'))
   function schemaFor(ids: string[]) {
     const coverage = z.strictObject(Object.fromEntries(ids.map(id => [id, refs])))
       .describe('核实每个指定块后填写它直接依赖的来源及内容块编号。无依赖填空数组')
@@ -69,8 +71,9 @@ export function prepareScope(article: Article, sources: EvidenceSource[], extra:
       }
       const result = await ask(track(call, record), rules, {
         ...input,
+        sources: editorialSources(sources),
         ...batch
-      }, schemaFor(ids))
+      }, schemaFor(ids), { repairFields: true })
       if (requested.length > batchSize) {
         result.resolved = result.resolved.filter(({ id }) => {
           const prior = previous?.issues.find(i => i.id === id || i.number === id)

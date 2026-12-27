@@ -2,9 +2,11 @@ import type { TextCaller } from '@ci-kit/roundtable'
 import type { Assignment } from './write.ts'
 import { z } from 'zod'
 import { figures, marker } from '../render/media.ts'
-import { articleSchema, figureSchema, rules, validBranch } from './article.ts'
+import { articleSchema, figureSchema, rules } from './article.ts'
 import { parts, patchBody } from './blocks.ts'
+import { editorialSources } from './context.ts'
 import { preferences } from './guidance.ts'
+import { diagramSchema } from './illustrations.ts'
 import { ask } from './model.ts'
 import { evidenceSchema, quoteBook } from './quotes.ts'
 
@@ -46,7 +48,7 @@ export function locate(task: Assignment) {
       shape[name] = z.string().trim().max(6000).refine(v => !v.match(marker)).describe(`该块为 ${block.kind}。只返回本块 Markdown，保留必要的标记和缩进；冗余内容可用空串删除`)
     }
     else if (name.startsWith('diagram')) {
-      shape[name] = figureSchema.refine(f => f.kind !== 'branch' || validBranch(f))
+      shape[name] = diagramSchema(task.sources)
     }
     else if (name.startsWith('evidence')) {
       shape[name] = choice
@@ -115,6 +117,7 @@ function revisionSchema({ shape, blocks }: NonNullable<ReturnType<typeof locate>
 export async function reviseParts(call: TextCaller, task: Assignment, scope: NonNullable<ReturnType<typeof locate>>) {
   const { blocks, issues, shape, quotes } = scope
   const previous = task.previous!
+  const citing = Object.keys(shape).some(k => k.startsWith('evidence'))
   const patch = await ask(call, [
     rules('write'),
     preferences('metadata'),
@@ -124,12 +127,12 @@ export async function reviseParts(call: TextCaller, task: Assignment, scope: Non
     angle: task.angle,
     confirmed: task.confirmed,
     issues,
-    sources: task.sources,
-    quotes: Object.keys(shape).some(k => k.startsWith('evidence'))
+    sources: editorialSources(task.sources, !citing),
+    quotes: citing
       ? quotes
       : undefined,
     blocks: Object.fromEntries(blocks.map(b => [b.id, b.value]))
-  }, revisionSchema(scope))
+  }, revisionSchema(scope), { repairFields: true })
   const next = articleSchema.strip().parse(previous)
   const graphics = figures(previous)
   for (const key of Object.keys(shape)) {

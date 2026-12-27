@@ -49,7 +49,7 @@ const story: Article = {
 
 it('解析博客中的绝对和相对图像、README 两种图像写法并去重', () => {
   const [item] = blogEntries(`<rss><channel><item><title>文章</title><link>${blog}</link><content:encoded><![CDATA[正文${raw}]]></content:encoded></item></channel></rss>`)
-  expect(item?.blog?.images?.map(i => i.url)).toEqual([demo.url, 'https://imba97.com/uploads/b.gif'])
+  expect(item?.blog?.images?.map(i => i.url)).toEqual([demo.url])
   const links = readmeLinks('![演示](./docs/shot.png)\n\n<img src="assets/ui.png">', 'author/tool')
   expect(links.map(i => i.url)).toEqual(['https://raw.githubusercontent.com/author/tool/HEAD/docs/shot.png', 'https://raw.githubusercontent.com/author/tool/HEAD/assets/ui.png'])
 })
@@ -63,7 +63,8 @@ it('跳过非公开图片来源、图标和带凭据的地址', () => {
     'https://imba97.com/a.png?token=unknown',
     '/icon-128.png',
     '/logo.png',
-    '/test.svg'
+    '/test.svg',
+    '/demo.GIF'
   ]
   expect(photoLinks(urls.map(url => `<img src="${url}">`).join(''), blog)).toEqual([])
 })
@@ -78,6 +79,8 @@ it('压缩原图为微信尺寸内的 PNG，小图不当作截图', async () => 
     }
   }).jpeg().toBuffer()
   expect(await preparePhoto(await create(100))).toBeUndefined()
+  const gif = await sharp(await create(440)).gif().toBuffer()
+  expect(await preparePhoto(gif)).toBeUndefined()
   const result = await preparePhoto(await create(1650))
   expect(result?.length).toBeLessThan(1000000)
   expect(await sharp(result).metadata()).toMatchObject({ width: 1440, format: 'png' })

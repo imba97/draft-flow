@@ -6,6 +6,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ConfirmedFailure } from '@ci-kit/pipeline'
 import { checkpoint, InvalidCheckpoint, loadCheckpoint } from './checkpoint.ts'
+import { InvalidToolResponse } from './model.ts'
 import { interruption } from './pipeline.ts'
 import { track } from './usage.ts'
 
@@ -109,6 +110,8 @@ export async function journal(out: string, model: TextCaller, log: (message: str
       })
     }
     catch (error) {
+      if (failure instanceof InvalidToolResponse)
+        log(failure.message)
       const blocked = interruption(error)
       throw blocked === error
         ? failure ?? error

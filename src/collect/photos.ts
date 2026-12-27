@@ -36,7 +36,7 @@ export function photoLinks(html: string, base: string) {
       const url = new URL(src, base)
       if (url.protocol !== 'https:' || !allowed.has(url.hostname) || url.port || url.username || url.password || url.search)
         return
-      if (!/\.(?:png|jpe?g|gif|webp)$/i.test(url.pathname) || /(?:^|[/._-])(?:logo|avatar|icon|badge|favicon|cover)(?:[/._-]|$)/i.test(url.pathname))
+      if (!/\.(?:png|jpe?g|webp)$/i.test(url.pathname) || /(?:^|[/._-])(?:logo|avatar|icon|badge|favicon|cover)(?:[/._-]|$)/i.test(url.pathname))
         return
       url.hash = ''
       links.set(url.href, (attrs.alt ?? '').trim().slice(0, 60))
@@ -79,8 +79,8 @@ async function getBytes(url: string) {
 
 export async function preparePhoto(bytes: Buffer) {
   const src = sharp(bytes, { limitInputPixels: 16000000, page: 0, pages: 1 })
-  const { format, width, height } = await src.metadata()
-  if (!['png', 'jpeg', 'webp', 'gif'].includes(format) || Math.min(width, height) < 240)
+  const { format, width, height, pages } = await src.metadata()
+  if (!['png', 'jpeg', 'webp'].includes(format) || (pages ?? 1) > 1 || Math.min(width, height) < 240)
     return
   for (const max of [1440, 1080, 800]) {
     const data = await src.clone().rotate().resize({ width: max, withoutEnlargement: true }).png({ palette: true, compressionLevel: 9 }).toBuffer()

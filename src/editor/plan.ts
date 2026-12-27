@@ -29,6 +29,11 @@ export function measure(body: string) {
 export const outlineSchema = z.strictObject({
   genre: z.enum(Object.keys(lengths) as (keyof typeof lengths)[]),
   gap: z.string().trim(),
+  example: z.strictObject({
+    input: z.string().trim().min(1).max(240),
+    result: z.string().trim().min(1).max(240)
+  }).optional().describe('工具或软件介绍选择一组可核实机制的示意输入和对应的具体输出。感悟等无须示例时省略'),
+  omit: z.array(z.string()).optional().describe('列出与这条使用路径无关的分支、平台、配置和实现细节，不省略影响结果的前提'),
   sections: z.array(z.strictObject({
     focus: z.string().trim().min(1),
     sources: z.array(z.string().regex(/^S\d+$/)).min(1),
@@ -36,7 +41,7 @@ export const outlineSchema = z.strictObject({
   })).max(12)
 })
 
-export type Outline = z.infer<typeof outlineSchema> & { target: number[], omit?: string[] }
+export type Outline = z.infer<typeof outlineSchema> & { target: number[] }
 
 export interface Context {
   guide?: string
@@ -82,12 +87,18 @@ export async function research(call: TextCaller, context: Context, catalog: Cata
 }
 
 export async function outline(call: TextCaller, context: Context, questions: string[], previousPlan?: Outline): Promise<Outline> {
+  const section = outlineSchema.shape.sections.element.extend({
+    sources: z.array(z.enum(context.sources.map(s => s.id))).min(1)
+  })
+  const base = outlineSchema.extend({
+    sections: z.array(section).max(12)
+  })
   const schema = previousPlan
-    ? outlineSchema.extend({
+    ? base.extend({
         sufficient: z.boolean().describe('现有资料能否支撑聚焦后的主题'),
         omit: z.array(z.string()).describe('没有证实且不影响主题的旁支，写作时不要提及')
       })
-    : outlineSchema
+    : base
   const plan = await ask(call, [
     preferences('outline'),
     standards(),

@@ -1,6 +1,18 @@
 import type { EvidenceSource } from './article.ts'
 import MarkdownIt from 'markdown-it'
 
+// 只把文字模型用得到的原图编号交给编辑，不暴露图片摘要和未选用的图片地址。
+export function editorialSources(sources: EvidenceSource[], includeText = true) {
+  return sources.map(({ id, title, url, publishedOn, body, photos }) => ({
+    id,
+    title,
+    url,
+    publishedOn,
+    body: includeText ? body : undefined,
+    photos: photos?.map(({ id, title }) => ({ id, title }))
+  }))
+}
+
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' })
 export function terms(text: string) {
   return new Set(Array.from(segmenter.segment(text.toLowerCase()))

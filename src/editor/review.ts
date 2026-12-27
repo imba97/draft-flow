@@ -78,6 +78,8 @@ function mergeIssues(issues: Issue[]) {
 }
 
 function repeatedCheck(issue: Issue, check: Issue) {
+  if (check.target !== issue.target && check.target !== '程序校验')
+    return false
   const reason = normalize(check.reason)
   const report = normalize(issue.reason)
   if (issue.id === check.id || report.includes(reason) || issue.reason.includes(check.id))
@@ -110,7 +112,9 @@ export function assess(verdict: Verdict, previous: Review | undefined, checks: I
   }
   const reported: Issue[] = []
   for (const issue of verdict.issues) {
-    const key = canonicalId(issue.id)
+    const recurring = prior.find(i => !i.id.startsWith('校验-') && i.target === issue.target
+      && (normalize(i.reason) === normalize(issue.reason) || normalize(i.fix) === normalize(issue.fix)))
+    const key = recurring?.id ?? canonicalId(issue.id)
     const check = program.find(c => repeatedCheck({ ...issue, id: key }, c))
     if (check) {
       if (severity.options.indexOf(issue.severity) > severity.options.indexOf(check.severity))
